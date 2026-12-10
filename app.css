@@ -398,3 +398,60 @@ dialog.finestra::backdrop { background: rgba(7, 13, 20, .55); }
   .pedina .alone { animation: alone 1.6s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
   @keyframes alone { 50% { transform: scale(1.12); opacity: .55; } }
 }
+
+/* ── M4: rosa, nomi, riordino, stampa ── */
+.pedina .nome { font: 600 .62px var(--f-testo); fill: #ffffff; stroke: var(--navy); stroke-width: .24; paint-order: stroke; stroke-linejoin: round; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.campo.vert .pedina .nome { font-size: .7px; }
+.interruttore { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; font-weight: 500; color: var(--testo); cursor: pointer; }
+.interruttore input { width: 18px; height: 18px; accent-color: var(--enfasi); margin: 0; flex: none; }
+.studia .interruttore { margin-top: 6px; }
+.sigla { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: var(--c-gioc); border: 2px solid var(--c-gioc-bordo); color: var(--c-gioc-testo); font: 700 14px/1 var(--f-titolo); flex: none; }
+.sigla.por { background: var(--c-por); color: var(--c-por-testo); }
+.interpreti { display: flex; flex-direction: column; gap: 6px; }
+.interpreti label { display: flex; align-items: center; gap: 8px; }
+.interpreti input { flex: 1; min-width: 0; }
+.nota-campo { font-weight: 400; }
+.nota-campo a { color: var(--testo); }
+
+.btn.on { background: var(--enfasi); border-color: var(--enfasi); color: var(--enfasi-testo); }
+.avviso-riordino { margin: -8px 0 16px; color: var(--tenue); }
+.scheda.in-riordino { display: flex; flex-direction: column; }
+.riordina-tasti { display: flex; gap: 8px; padding: 0 14px 14px; }
+.riordina-tasti .btn { flex: 1; justify-content: center; }
+.gruppo.evidenza h2::before { content: ""; width: 10px; height: 10px; border-radius: 2px; background: var(--enfasi); transform: rotate(45deg); align-self: center; }
+
+.rosa { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.rosa h1 { font: 700 44px/1 var(--f-titolo); text-transform: uppercase; margin: 0; }
+.rosa > p { margin: 0; max-width: 62ch; }
+.rosa-griglia { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 20px; background: var(--pannello); border: 1px solid var(--bordo); border-radius: var(--raggio); padding: 18px; }
+.quintetto { display: flex; flex-direction: column; gap: 8px; }
+.quintetto label { display: grid; grid-template-columns: 34px 110px minmax(0, 1fr); align-items: center; gap: 10px; font-weight: 500; }
+@media (max-width: 759px) {
+  .rosa-griglia { grid-template-columns: 1fr; }
+  .quintetto label { grid-template-columns: 34px minmax(0, 1fr); }
+  .quintetto label .tenue { display: none; }
+}
+
+.stampa { display: none; }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  body > *:not(.stampa):not(svg) { display: none !important; }
+  html, body { background: #ffffff !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .stampa {
+    display: block; color: #0f2a44; font: 400 10.5pt/1.4 var(--f-testo);
+    --testo: #0f2a44; --tenue: #4a5f75; --bordo: #c9d3de; --pannello: #ffffff; --bg: #ffffff;
+    --c-parquet: #d9a066; --c-parquet-venatura: #b97a43; --c-bordo-campo: #0f2a44;
+  }
+  .stampa header { border-bottom: 2px solid #0f2a44; padding-bottom: 4mm; margin-bottom: 5mm; }
+  .stampa h1 { font: 700 24pt/1 var(--f-titolo); text-transform: uppercase; margin: 0 0 2mm; }
+  .stampa header p { margin: 0 0 1mm; color: #4a5f75; }
+  .stampa header .desc { color: #0f2a44; }
+  .stampa-fasi { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm 6mm; }
+  .stampa-fasi.intero { grid-template-columns: 1fr; }
+  .stampa figure { margin: 0; break-inside: avoid; }
+  .stampa .stampa-campo { width: 100%; height: auto; filter: none; }
+  .stampa figcaption { display: flex; gap: 3mm; align-items: baseline; margin-top: 2mm; }
+  .stampa figcaption b { font: 700 14pt/1 var(--f-titolo); }
+  .stampa .legenda { margin-top: 6mm; grid-template-columns: repeat(4, minmax(0, 1fr)); break-inside: avoid; }
+}

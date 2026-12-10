@@ -22,7 +22,7 @@ Editor locale, schemi a fasi animate con frecce, ruoli + avversari, metà/intero
 - [x] 2. Modalità "Studia" (evidenzia il proprio ruolo)
 - [x] 3. Link diretto a una fase
 
-## M4 — Gestione squadra
-- [ ] 1. Rosa con nomi in sovrimpressione
-- [ ] 2. Stampa / PDF degli schemi
-- [ ] 3. Ordine personalizzato e schemi "in evidenza"
+## M4 — Gestione squadra ✅ (10/12/2026)
+- [x] 1. Rosa con nomi in sovrimpressione
+- [x] 2. Stampa / PDF degli schemi
+- [x] 3. Ordine personalizzato e schemi "in evidenza"

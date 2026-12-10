@@ -79,7 +79,9 @@ const TERRENO = `<g class="terreno">
 // ───────────────────────── stato ─────────────────────────
 const RUOLO_KEY = 'fgs-ruolo';
 const leggiRuolo = () => { try { return localStorage.getItem(RUOLO_KEY) || ''; } catch { return ''; } };
-const st = { schemi: [], editor: false, ruolo: leggiRuolo(), filtro: 'tutte', cerca: '', velocita: 1, loop: false, strumento: 'sposta', dirty: false };
+const NOMI_KEY = 'fgs-nomi';
+const leggiNomi = () => { try { return localStorage.getItem(NOMI_KEY) !== '0'; } catch { return true; } };
+const st = { schemi: [], rosa: { giocatori: [], quintetto: {} }, nomiOn: leggiNomi(), riordina: false, editor: false, ruolo: leggiRuolo(), filtro: 'tutte', cerca: '', velocita: 1, loop: false, strumento: 'sposta', dirty: false };
 const app = document.getElementById('app');
 let pulisci = null, hashPrec = location.hash, ignoraHash = false;
 
@@ -137,7 +139,25 @@ function normalizza(s) {
     ...(ORDINE.includes(f.palla) && f.palla !== 'palla' ? { palla: f.palla } : {}),
   }));
   return { id: String(s.id || uid()), titolo: String(s.titolo || 'Senza titolo'), categoria: CATEGORIE.some(c => c.id === s.categoria) ? s.categoria : 'inattive',
-    campo: s.campo === 'intero' ? 'intero' : 'meta', descrizione: String(s.descrizione || ''), pedine: ordinaPedine(pedine), fasi, aggiornato: s.aggiornato || '' };
+    campo: s.campo === 'intero' ? 'intero' : 'meta', descrizione: String(s.descrizione || ''), pedine: ordinaPedine(pedine), fasi, aggiornato: s.aggiornato || '',
+    nomi: Object.fromEntries(RUOLI.map(([r]) => [r, String(s.nomi?.[r] || '').trim().slice(0, 30)]).filter(([, n]) => n)), evidenza: s.evidenza === true };
+}
+
+function normalizzaRosa(r) {
+  const giocatori = [...new Set((Array.isArray(r?.giocatori) ? r.giocatori : []).map(g => String(g || '').trim()).filter(Boolean))].slice(0, 60);
+  const quintetto = {};
+  for (const [ruolo] of RUOLI) { const n = String(r?.quintetto?.[ruolo] || '').trim(); if (n) quintetto[ruolo] = n.slice(0, 30); }
+  return { giocatori, quintetto };
+}
+// nomi sotto le pedine: quintetto base della Rosa, sostituito dagli interpreti scelti nello schema
+function nomiDi(s) {
+  const out = {};
+  for (const p of s.pedine) if (p.tipo === 'noi') { const n = s.nomi?.[p.id] || st.rosa.quintetto[p.id]; if (n) out[p.id] = n; }
+  return out;
+}
+async function salvaDati(schemi, rosa = st.rosa) {
+  await apiPost('api/salva', { versione: 1, squadra: SQ.nome, rosa, schemi });
+  st.schemi = schemi; st.rosa = rosa;
 }
 
 function nuovoSchema() {
@@ -151,7 +171,7 @@ function nuovoSchema() {
 // ordine di disegno: avversari sotto, poi i nostri, la palla sempre sopra
 const STRATO = { avv: 0, noi: 1, palla: 2 };
 const trPed = (q, k) => `translate(${q[0]} ${q[1]})${k !== 1 ? ` scale(${k})` : ''}`;
-function pedineMarkup(s, pos, vert, k = 1) {
+function pedineMarkup(s, pos, vert, k = 1, nomi = null) {
   const rot = vert ? ' transform="rotate(90)"' : '';
   return [...s.pedine].sort((a, b) => STRATO[a.tipo] - STRATO[b.tipo]).map(p => {
     const q = pos[p.id]; if (!q) return '';
@@ -160,7 +180,8 @@ function pedineMarkup(s, pos, vert, k = 1) {
     const cls = p.tipo === 'avv' ? 'avv' : p.id === 'P' ? 'noi portiere' : 'noi';
     const lbl = p.tipo === 'avv' ? p.id.slice(1) : p.id;
     const anello = p.id === 'P' ? `<circle class="anello" r="${R_PED + 0.13}"/>` : '';
-    return `<g class="pedina ${cls}" data-id="${p.id}" transform="${tr}">${anello}<circle class="corpo" r="${R_PED}"/><text class="lbl${lbl.length > 1 ? ' due' : ''}"${rot}>${lbl}</text></g>`;
+    const nome = nomi?.[p.id] ? `<text class="nome" transform="${vert ? 'rotate(90) ' : ''}translate(0 ${R_PED + 0.62})">${esc(nomi[p.id])}</text>` : '';
+    return `<g class="pedina ${cls}" data-id="${p.id}" transform="${tr}">${anello}<circle class="corpo" r="${R_PED}"/><text class="lbl${lbl.length > 1 ? ' due' : ''}"${rot}>${lbl}</text>${nome}</g>`;
   }).join('');
 }
 // accorcia le frecce che partono o arrivano su una pedina, così la punta resta visibile
@@ -197,10 +218,11 @@ function segniMarkup(segni = [], vert = false) {
     : `<g class="segno testo" data-s="${i}" transform="translate(${g.p[0]} ${g.p[1]})"><text${rot}>${esc(String(g.t).toUpperCase())}</text></g>`).join('');
 }
 let nClip = 0;
-function anteprimaSVG(s) {
-  const f = s.fasi[0], [x, y, w, h] = BOX[s.campo], id = 'clip' + (++nClip), k = 1.35;
-  return `<svg class="mini" viewBox="${x} ${y} ${w} ${h}" aria-hidden="true"><defs><clipPath id="${id}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath></defs><g clip-path="url(#${id})">${TERRENO}<g>${segniMarkup(f.segni)}</g><g>${frecceMarkup(f.frecce, false, f.pos, k)}</g><g>${pedineMarkup(s, f.pos, false, k)}</g></g></svg>`;
+function campoStatico(s, i = 0, { k = 1, cls = 'mini', nomi = null } = {}) {
+  const f = s.fasi[i], [x, y, w, h] = BOX[s.campo], id = 'clip' + (++nClip);
+  return `<svg class="${cls}" viewBox="${x} ${y} ${w} ${h}" aria-hidden="true"><defs><clipPath id="${id}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath></defs><g clip-path="url(#${id})">${TERRENO}<g>${segniMarkup(f.segni)}</g><g>${frecceMarkup(f.frecce, false, f.pos, k)}</g><g>${pedineMarkup(s, f.pos, false, k, nomi)}</g></g></svg>`;
 }
+const anteprimaSVG = s => campoStatico(s, 0, { k: 1.35 });
 
 class Campo {
   constructor(host, opz = {}) {
@@ -231,7 +253,7 @@ class Campo {
   mostra(pos, frecce, fv = true, segni = []) {
     this.pos = pos; this.frecce = frecce; this.segni = segni;
     this.gS.innerHTML = segniMarkup(segni, this.vert);
-    this.gP.innerHTML = pedineMarkup(this.s, pos, this.vert, this.k);
+    this.gP.innerHTML = pedineMarkup(this.s, pos, this.vert, this.k, this.opz.nomi?.());
     this.nodi.clear(); $$('.pedina', this.gP).forEach(n => this.nodi.set(n.dataset.id, n));
     this.gF.innerHTML = frecceMarkup(frecce, this.edit, pos, this.k);
     this.frecceVisibili(fv);
@@ -488,23 +510,29 @@ function legendaMarkup(s) {
 function vistaLista() {
   const conta = id => st.schemi.filter(s => s.categoria === id).length;
   if (st.filtro !== 'tutte' && !conta(st.filtro)) st.filtro = 'tutte';
+  if (!st.editor || st.schemi.length < 2) st.riordina = false;
   const chip = (id, nome, n) => `<button class="chip${st.filtro === id ? ' on' : ''}" data-filtro="${id}" aria-pressed="${st.filtro === id}">${esc(nome)} <span>${n}</span></button>`;
   const catUsate = CATEGORIE.filter(c => conta(c.id));
-  app.innerHTML = `<section class="lista">
+  app.innerHTML = `<section class="lista${st.riordina ? ' riordino' : ''}">
     <div class="lista-testa">
       <div><h1>Schemi</h1><p class="tenue">${st.schemi.length === 1 ? '1 schema' : st.schemi.length + ' schemi'}${catUsate.length > 1 ? ` in ${catUsate.length} categorie` : ''}</p></div>
-      ${st.editor ? `<div class="azioni"><button class="btn" data-a="pubblica">Pubblica sul sito</button><a class="btn primario" href="#/nuovo">+ Nuovo schema</a></div>` : ''}
+      ${st.editor ? `<div class="azioni">
+        <a class="btn ghost" href="#/rosa">Rosa</a>
+        ${st.schemi.length > 1 ? `<button class="btn ghost${st.riordina ? ' on' : ''}" data-a="riordina" aria-pressed="${st.riordina}">${st.riordina ? 'Fine riordino' : 'Riordina'}</button>` : ''}
+        <button class="btn" data-a="pubblica">Pubblica sul sito</button><a class="btn primario" href="#/nuovo">+ Nuovo schema</a></div>` : ''}
     </div>
+    ${st.riordina ? `<p class="avviso-riordino">Usa «Prima» e «Dopo» per cambiare l'ordine: ogni spostamento si salva subito.</p>` : ''}
     ${st.schemi.length ? `<div class="filtri-riga">${catUsate.length > 1 ? `<div class="filtri">${chip('tutte', 'Tutti', st.schemi.length)}${catUsate.map(c => chip(c.id, c.nome, conta(c.id))).join('')}</div>` : ''}
-    ${st.schemi.length > 4 ? `<input class="cerca" type="search" placeholder="Cerca uno schema…" value="${esc(st.cerca)}" aria-label="Cerca uno schema">` : ''}</div>` : ''}
+    ${st.schemi.length > 4 && !st.riordina ? `<input class="cerca" type="search" placeholder="Cerca uno schema…" value="${esc(st.cerca)}" aria-label="Cerca uno schema">` : ''}</div>` : ''}
     <div class="gruppi"></div>
   </section>`;
   const gruppi = $('.gruppi', app);
-  const scheda = (s, conCat) => `
-        <a class="scheda" href="#/s/${encodeURIComponent(s.id)}">
-          ${anteprimaSVG(s)}
-          <div class="scheda-testo"><strong>${esc(s.titolo)}</strong><span>${conCat ? esc(nomeCat(s.categoria)) + ' · ' : ''}${s.fasi.length} ${s.fasi.length === 1 ? 'fase' : 'fasi'} · ${s.campo === 'meta' ? 'metà campo' : 'campo intero'}</span></div>
-        </a>`;
+  const meta = (s, conCat) => `<div class="scheda-testo"><strong>${esc(s.titolo)}</strong><span>${conCat ? esc(nomeCat(s.categoria)) + ' · ' : ''}${s.fasi.length} ${s.fasi.length === 1 ? 'fase' : 'fasi'} · ${s.campo === 'meta' ? 'metà campo' : 'campo intero'}</span></div>`;
+  const scheda = (s, conCat, i, n) => st.riordina
+    ? `<div class="scheda in-riordino" data-schema="${esc(s.id)}">${anteprimaSVG(s)}${meta(s, conCat)}
+        <div class="riordina-tasti"><button class="btn piccolo" data-sposta="-1" ${i === 0 ? 'disabled' : ''}>Prima</button><button class="btn piccolo" data-sposta="1" ${i === n - 1 ? 'disabled' : ''}>Dopo</button></div></div>`
+    : `<a class="scheda" href="#/s/${encodeURIComponent(s.id)}">${anteprimaSVG(s)}${meta(s, conCat)}</a>`;
+  const griglia = (lista, conCat) => `<div class="griglia">${lista.map((s, i) => scheda(s, conCat, i, lista.length)).join('')}</div>`;
   const disegna = () => {
     if (!st.schemi.length) {
       gruppi.innerHTML = st.editor
@@ -512,23 +540,74 @@ function vistaLista() {
         : `<div class="vuoto"><h2>Nessuno schema pubblicato</h2><p>Gli schemi della squadra compariranno qui appena l'allenatore li pubblica.</p></div>`;
       return;
     }
-    const q = st.cerca.trim().toLowerCase();
+    const q = st.riordina ? '' : st.cerca.trim().toLowerCase();
     const vis = st.schemi.filter(s => (st.filtro === 'tutte' || s.categoria === st.filtro) && (!q || `${s.titolo} ${s.descrizione}`.toLowerCase().includes(q)));
     if (!vis.length) { gruppi.innerHTML = `<div class="vuoto-piccolo"><p class="tenue">Nessuno schema corrisponde alla ricerca.</p><button class="btn" data-a="azzera">Azzera filtri</button></div>`; return; }
-    const ord = (a, b) => a.titolo.localeCompare(b.titolo, 'it');
-    // pochi schemi: una griglia sola con la categoria sulla scheda; tanti: raggruppati per categoria
-    if (vis.length <= 6 || st.filtro !== 'tutte') { gruppi.innerHTML = `<div class="griglia">${[...vis].sort(ord).map(s => scheda(s, st.filtro === 'tutte')).join('')}</div>`; return; }
-    gruppi.innerHTML = CATEGORIE.map(c => {
-      const lista = vis.filter(s => s.categoria === c.id).sort(ord);
-      if (!lista.length) return '';
-      return `<section class="gruppo"><h2>${esc(c.nome)} <span>${lista.length}</span></h2><div class="griglia">${lista.map(s => scheda(s, false)).join('')}</div></section>`;
-    }).join('');
+    // l'ordine è quello scelto dall'allenatore (posizione nel file); gli schemi in evidenza vanno in cima
+    const ev = vis.filter(s => s.evidenza), resto = vis.filter(s => !s.evidenza);
+    const tutte = st.filtro === 'tutte';
+    let html = ev.length ? `<section class="gruppo evidenza"><h2>In evidenza <span>${ev.length}</span></h2>${griglia(ev, tutte)}</section>` : '';
+    if (resto.length) {
+      if (vis.length <= 6 || !tutte) html += ev.length ? `<section class="gruppo"><h2>${tutte ? 'Tutti gli altri' : esc(nomeCat(st.filtro))} <span>${resto.length}</span></h2>${griglia(resto, tutte)}</section>` : griglia(resto, tutte);
+      else html += CATEGORIE.map(c => {
+        const lista = resto.filter(s => s.categoria === c.id);
+        return lista.length ? `<section class="gruppo"><h2>${esc(c.nome)} <span>${lista.length}</span></h2>${griglia(lista, false)}</section>` : '';
+      }).join('');
+    }
+    gruppi.innerHTML = html;
   };
   disegna();
   $$('[data-filtro]', app).forEach(b => b.addEventListener('click', () => { st.filtro = b.dataset.filtro; vistaLista(); }));
   $('.cerca', app)?.addEventListener('input', e => { st.cerca = e.target.value; disegna(); });
-  gruppi.addEventListener('click', e => { if (e.target.closest('[data-a=azzera]')) { st.filtro = 'tutte'; st.cerca = ''; vistaLista(); } });
+  $('[data-a=riordina]', app)?.addEventListener('click', () => { st.riordina = !st.riordina; vistaLista(); });
+  gruppi.addEventListener('click', async e => {
+    if (e.target.closest('[data-a=azzera]')) { st.filtro = 'tutte'; st.cerca = ''; vistaLista(); return; }
+    const b = e.target.closest('[data-sposta]'); if (!b || b.disabled) return;
+    const card = b.closest('[data-schema]'), carte = [...card.parentElement.children], j = carte.indexOf(card) + +b.dataset.sposta;
+    if (j < 0 || j >= carte.length) return;
+    const a = st.schemi.findIndex(x => x.id === card.dataset.schema), c = st.schemi.findIndex(x => x.id === carte[j].dataset.schema);
+    const nuovi = [...st.schemi]; [nuovi[a], nuovi[c]] = [nuovi[c], nuovi[a]];
+    $$('[data-sposta]', gruppi).forEach(x => { x.disabled = true; });
+    try { await salvaDati(nuovi); } catch (err) { toast('Ordine non salvato: ' + err.message, 'errore'); }
+    disegna();
+    const dove = $$('[data-schema]', gruppi).find(x => x.dataset.schema === card.dataset.schema);
+    const tasto = dove && ($(`[data-sposta="${b.dataset.sposta}"]:not([disabled])`, dove) || $('[data-sposta]:not([disabled])', dove));
+    tasto?.focus();
+  });
   $('[data-a=pubblica]', app)?.addEventListener('click', pubblica);
+}
+
+// ───────────────────────── vista: rosa ─────────────────────────
+function vistaRosa() {
+  if (!st.editor) { location.replace('#/'); return; }
+  document.title = `Rosa · ${SQ.nome}`;
+  const r = st.rosa;
+  app.innerHTML = `<section class="rosa">
+    <div class="barra"><a class="btn ghost" href="#/">${ICO.indietroLista}Schemi</a><span class="stato-salv"></span><div class="spazio"></div><button class="btn primario" data-a="salva-rosa">Salva rosa</button></div>
+    <h1>Rosa</h1>
+    <p class="tenue">I nomi compaiono sotto le pedine. In ogni schema puoi cambiare chi gioca da «Chi gioca» nell'editor. Attenzione: dopo «Pubblica sul sito» i nomi sono visibili a chiunque abbia il link.</p>
+    <div class="rosa-griglia">
+      <label class="campo-form">Giocatori (uno per riga)<textarea name="giocatori" rows="14" placeholder="Rossi&#10;Bianchi&#10;Esposito">${esc(r.giocatori.join('\n'))}</textarea></label>
+      <div class="campo-form">Quintetto base
+        <div class="quintetto">${RUOLI.map(([ruolo, nome]) => `<label><span class="sigla${ruolo === 'P' ? ' por' : ''}">${ruolo}</span><span class="tenue">${esc(nome)}</span><input name="q-${ruolo}" list="dl-rosa" maxlength="30" value="${esc(r.quintetto[ruolo] || '')}" placeholder="Nessun nome"></label>`).join('')}</div>
+      </div>
+    </div>
+    <datalist id="dl-rosa"></datalist>
+  </section>`;
+  const stato = $('.stato-salv', app), dl = $('#dl-rosa', app), ta = $('[name=giocatori]', app);
+  const leggi = () => normalizzaRosa({ giocatori: ta.value.split('\n'), quintetto: Object.fromEntries(RUOLI.map(([x]) => [x, $(`[name=q-${x}]`, app).value])) });
+  const lista = () => { dl.innerHTML = leggi().giocatori.map(g => `<option value="${esc(g)}">`).join(''); };
+  lista();
+  app.addEventListener('input', function suInput() {
+    if (!$('.rosa', app)) { app.removeEventListener('input', suInput); return; }
+    st.dirty = true; stato.textContent = 'Modifiche non salvate'; stato.classList.add('sporco'); lista();
+  });
+  $('[data-a=salva-rosa]', app).addEventListener('click', async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try { await salvaDati(st.schemi, leggi()); st.dirty = false; stato.textContent = 'Salvato'; stato.classList.remove('sporco'); toast('Rosa salvata. Per mostrarla ai giocatori: «Pubblica sul sito» dall\'elenco'); }
+    catch (err) { toast('Salvataggio non riuscito: ' + err.message, 'errore'); }
+    finally { b.disabled = false; }
+  });
 }
 
 async function pubblica(e) {
@@ -545,9 +624,10 @@ function vistaSchema(id, faseIniz = 1) {
   const s = st.schemi.find(x => x.id === id);
   if (!s) { app.innerHTML = `<div class="vuoto"><h2>Schema non trovato</h2><p>Forse è stato rinominato o eliminato.</p><a class="btn primario" href="#/">Torna agli schemi</a></div>`; return; }
   document.title = `${s.titolo} · ${SQ.nome}`;
-  const n = s.fasi.length, due = k => String(k).padStart(2, '0');
+  const n = s.fasi.length, due = k => String(k).padStart(2, '0'), nomi = nomiDi(s);
   app.innerHTML = `<section class="dettaglio">
     <div class="barra"><a class="btn ghost" href="#/">${ICO.indietroLista}Schemi</a><div class="spazio"></div>
+      <button class="btn ghost solo-normale solo-largo" data-a="stampa" title="Stampa o salva in PDF tutte le fasi">Stampa</button>
       <button class="btn ghost solo-normale" data-a="condividi">${ICO.condividi}Condividi</button>
       ${st.editor ? `<a class="btn ghost solo-normale solo-largo" href="#/copia/${encodeURIComponent(s.id)}">Duplica</a><a class="btn primario solo-normale" href="#/m/${encodeURIComponent(s.id)}">Modifica</a>` : ''}</div>
     <div class="palco${n > 1 ? ' con-fasi' : ''}">
@@ -561,15 +641,32 @@ function vistaSchema(id, faseIniz = 1) {
     <aside class="lato${n > 1 ? ' con-fasi' : ''}">
       <div class="studia"><h2>Studia il tuo ruolo</h2><div class="chips" role="group" aria-label="Evidenzia un ruolo">
         <button class="chip" data-ruolo="" aria-pressed="false">Tutti</button>
-        ${RUOLI.filter(([r]) => s.pedine.some(p => p.id === r)).map(([r, nome]) => `<button class="chip" data-ruolo="${r}" title="${esc(nome)}" aria-pressed="false">${r}</button>`).join('')}
-      </div></div>
+        ${RUOLI.filter(([r]) => s.pedine.some(p => p.id === r)).map(([r, nome]) => `<button class="chip" data-ruolo="${r}" title="${esc(nome)}${nomi[r] ? ' – ' + esc(nomi[r]) : ''}" aria-pressed="false">${r}</button>`).join('')}
+      </div>${Object.keys(nomi).length ? `<label class="interruttore"><input type="checkbox" name="mostra-nomi"${st.nomiOn ? ' checked' : ''}> Mostra i nomi sotto le pedine</label>` : ''}</div>
       ${s.descrizione ? `<p class="desc">${esc(s.descrizione).replace(/\n/g, '<br>')}</p>` : ''}
       ${n > 1 ? `<div class="elenco-fasi"><h2>Fasi</h2>${s.fasi.map((f, k) => `<button class="fase-voce" data-fase="${k}"><b>${k + 1}</b><span>${esc(f.nota) || 'Fase ' + (k + 1)}</span></button>`).join('')}</div>` : ''}
       ${legendaMarkup(s)}
       <p class="scorciatoie">Tastiera: <kbd>Spazio</kbd> play · <kbd>←</kbd> <kbd>→</kbd> fasi · <kbd>F</kbd> proietta</p>
     </aside>
   </section>`;
-  const campo = new Campo($('.campo-host', app), { etichetta: `Campo: ${s.titolo}` }); campo.imposta(s);
+  const campo = new Campo($('.campo-host', app), { etichetta: `Campo: ${s.titolo}`, nomi: () => st.nomiOn ? nomi : null }); campo.imposta(s);
+  $('[name=mostra-nomi]', app)?.addEventListener('change', e => {
+    st.nomiOn = e.target.checked; try { localStorage.setItem(NOMI_KEY, st.nomiOn ? '1' : '0'); } catch { /* memoria non disponibile */ }
+    campo.ridisegna();
+  });
+  // stampa: tutte le fasi una dopo l'altra, con le note; dal dialogo di stampa si salva anche in PDF
+  $('[data-a=stampa]', app).addEventListener('click', () => {
+    const el = document.createElement('div'); el.className = 'stampa';
+    const nm = st.nomiOn ? nomi : null;
+    el.innerHTML = `<header><h1>${esc(s.titolo)}</h1><p>${esc(SQ.nome)} · ${esc(nomeCat(s.categoria))} · ${s.campo === 'meta' ? 'metà campo' : 'campo intero'} · ${n} ${n === 1 ? 'fase' : 'fasi'}</p>
+      ${s.descrizione ? `<p class="desc">${esc(s.descrizione).replace(/\n/g, '<br>')}</p>` : ''}</header>
+      <div class="stampa-fasi ${s.campo}">${s.fasi.map((f, i) => `<figure>${campoStatico(s, i, { cls: 'campo stampa-campo', nomi: nm })}<figcaption><b>${i + 1}</b><span>${esc(f.nota)}</span></figcaption></figure>`).join('')}</div>
+      ${legendaMarkup(s)}`;
+    document.body.append(el);
+    const fine = () => { el.parentNode?.removeChild(el); removeEventListener('afterprint', fine); };
+    addEventListener('afterprint', fine);
+    print();
+  });
   // la colonna del palco prende la larghezza reale del campo: titolo, tabellone e comandi ne seguono i bordi
   const det = $('.dettaglio', app), host = $('.campo-host', app);
   const adatta = () => {
@@ -651,7 +748,8 @@ function vistaEditor(id, copia = false) {
   const orig = id ? st.schemi.find(x => x.id === id) : null;
   if (id && !orig) { app.innerHTML = `<div class="vuoto"><h2>Schema non trovato</h2><a class="btn primario" href="#/">Torna agli schemi</a></div>`; return; }
   const d = orig ? clone(orig) : nuovoSchema();
-  if (copia) { d.id = uid(); d.titolo = `${d.titolo} (copia)`.slice(0, 80); delete d.aggiornato; }
+  if (copia) { d.id = uid(); d.titolo = `${d.titolo} (copia)`.slice(0, 80); delete d.aggiornato; d.evidenza = false; }
+  d.nomi ||= {};
   let esiste = !!orig && !copia;
   const storico = [];
   st.dirty = false; // un modulo nuovo e intatto non chiede conferma all'uscita
@@ -692,6 +790,9 @@ function vistaEditor(id, copia = false) {
         <div class="campo-form">Campo<div class="segmenti"><button data-campo="meta">Metà campo</button><button data-campo="intero">Campo intero</button></div></div>
         <label class="campo-form">Descrizione<textarea name="descrizione" rows="4" placeholder="Quando si usa, cosa cerca, varianti…">${esc(d.descrizione)}</textarea></label>
         <div class="campo-form">In campo<div class="pedine-box"></div></div>
+        <div class="campo-form">Chi gioca<div class="interpreti"></div><small class="tenue nota-campo">Vuoto = quintetto base della <a href="#/rosa">Rosa</a>.</small></div>
+        <datalist id="dl-rosa">${st.rosa.giocatori.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
+        <label class="interruttore"><input type="checkbox" name="evidenza"${d.evidenza ? ' checked' : ''}> In evidenza in cima all'elenco</label>
         <details class="aiuto"><summary>Come si usa</summary><ol>
           <li>Posiziona pedine e palla con <b>Sposta</b>.</li>
           <li>Premi <b>+ Nuova fase</b>: la fase viene copiata, sposta le pedine dove arrivano.</li>
@@ -712,6 +813,7 @@ function vistaEditor(id, copia = false) {
 
   const campo = new Campo($('.campo-host', app), {
     editabile: true,
+    nomi: () => nomiDi(d),
     bloccato: () => player.occupato,
     inizioModifica: memo,
     fineModifica: (mosso, id) => {
@@ -764,7 +866,11 @@ function vistaEditor(id, copia = false) {
     $('.pedine-box', app).innerHTML = `
       <div class="chips">${RUOLI.map(([r, n]) => `<button class="chip ruolo${ha(r) ? ' on' : ''}${r === 'P' ? ' por' : ''}" data-ped="${r}" title="${n}">${r}</button>`).join('')}
         <button class="chip ruolo palla${ha('palla') ? ' on' : ''}" data-ped="palla" title="Palla">Palla</button></div>
-      <div class="avv-riga"><span>Avversari</span><button class="btn piccolo ghost" data-avv="-1" ${nAvv ? '' : 'disabled'} aria-label="Togli avversario">−</button><strong>${nAvv}</strong><button class="btn piccolo ghost" data-avv="1" ${nAvv < 5 ? '' : 'disabled'} aria-label="Aggiungi avversario">+</button></div>`;
+      <div class="avv-riga" data-avv-riga><span>Avversari</span><button class="btn piccolo ghost" data-avv="-1" ${nAvv ? '' : 'disabled'} aria-label="Togli avversario">−</button><strong>${nAvv}</strong><button class="btn piccolo ghost" data-avv="1" ${nAvv < 5 ? '' : 'disabled'} aria-label="Aggiungi avversario">+</button></div>`;
+  };
+  const disegnaInterpreti = () => {
+    const ruoli = RUOLI.filter(([r]) => d.pedine.some(p => p.id === r));
+    $('.interpreti', app).innerHTML = ruoli.length ? ruoli.map(([r, nome]) => `<label title="${esc(nome)}"><span class="sigla${r === 'P' ? ' por' : ''}">${r}</span><input name="nome-${r}" list="dl-rosa" maxlength="30" value="${esc(d.nomi[r] || '')}" placeholder="${esc(st.rosa.quintetto[r] || 'Nessun nome')}"></label>`).join('') : '<span class="tenue">Nessun giocatore in campo</span>';
   };
   const togglePedina = pid => {
     memo();
@@ -776,7 +882,7 @@ function vistaEditor(id, copia = false) {
       ordinaPedine(d.pedine);
       d.fasi.forEach(f => { f.pos[pid] = [...POS0[d.campo][pid]]; });
     }
-    disegnaPedine(); ridisegna(); segna();
+    disegnaPedine(); disegnaInterpreti(); ridisegna(); segna();
   };
   const impostaCampo = c => {
     $$('[data-campo]', app).forEach(b => b.classList.toggle('on', b.dataset.campo === c));
@@ -800,6 +906,12 @@ function vistaEditor(id, copia = false) {
   $('[name=categoria]', app).addEventListener('change', e => { d.categoria = e.target.value; segna(); });
   $('[name=descrizione]', app).addEventListener('input', e => { d.descrizione = e.target.value; segna(); });
   nota.addEventListener('input', () => { d.fasi[player.fase].nota = nota.value; segna(); });
+  $('[name=evidenza]', app).addEventListener('change', e => { d.evidenza = e.target.checked; segna(); });
+  $('.interpreti', app).addEventListener('input', e => {
+    const r = e.target.name?.replace('nome-', ''); if (!r) return;
+    const v = e.target.value.trim(); if (v) d.nomi[r] = v; else delete d.nomi[r];
+    campo.ridisegna(); segna();
+  });
   $$('[data-campo]', app).forEach(b => b.addEventListener('click', () => impostaCampo(b.dataset.campo)));
   $$('[data-strum]', app).forEach(b => b.addEventListener('click', () => scegliStrumento(b.dataset.strum)));
   $('.pedine-box', app).addEventListener('click', e => {
@@ -814,7 +926,7 @@ function vistaEditor(id, copia = false) {
     elimina: async () => {
       if (!confirm(`Eliminare definitivamente lo schema «${d.titolo || 'senza titolo'}»?`)) return;
       const nuovi = st.schemi.filter(s => s.id !== d.id);
-      try { await apiPost('api/salva', { versione: 1, squadra: SQ.nome, schemi: nuovi }); st.schemi = nuovi; st.dirty = false; toast('Schema eliminato'); location.hash = '#/'; }
+      try { await salvaDati(nuovi); st.dirty = false; toast('Schema eliminato'); location.hash = '#/'; }
       catch (err) { toast('Eliminazione non riuscita: ' + err.message, 'errore'); }
     },
     'nuova-fase': () => {
@@ -889,6 +1001,7 @@ function vistaEditor(id, copia = false) {
     for (const k of Object.keys(d)) delete d[k];
     Object.assign(d, snap);
     $('[name=titolo]', app).value = d.titolo; $('[name=categoria]', app).value = d.categoria; $('[name=descrizione]', app).value = d.descrizione;
+    $('[name=evidenza]', app).checked = !!d.evidenza; d.nomi ||= {}; disegnaInterpreti();
     $$('[data-campo]', app).forEach(b => b.classList.toggle('on', b.dataset.campo === d.campo));
     disegnaPedine(); campo.imposta(d); player.vai(Math.min(player.fase, d.fasi.length - 1)); segna();
   }
@@ -900,8 +1013,7 @@ function vistaEditor(id, copia = false) {
     const nuovi = idx >= 0 ? st.schemi.map(s => s.id === d.id ? copia : s) : [...st.schemi, copia];
     const b = $('[data-a=salva]', app); b.disabled = true;
     try {
-      await apiPost('api/salva', { versione: 1, squadra: SQ.nome, schemi: nuovi });
-      st.schemi = nuovi; segna(false);
+      await salvaDati(nuovi); segna(false);
       if (!esiste) {
         esiste = true; document.title = `Modifica · ${SQ.nome}`; history.replaceState(null, '', '#/m/' + encodeURIComponent(d.id)); hashPrec = location.hash;
         $('[data-a=esci]', app).setAttribute('href', '#/s/' + encodeURIComponent(d.id)); $('.zona-pericolo', app).hidden = false; $('[data-a=duplica]', app).setAttribute('href', '#/copia/' + encodeURIComponent(d.id));
@@ -929,7 +1041,7 @@ function vistaEditor(id, copia = false) {
   const primaDiUscire = e => { if (st.dirty) { e.preventDefault(); e.returnValue = ''; } };
   addEventListener('beforeunload', primaDiUscire);
 
-  disegnaPedine(); impostaCampo(d.campo); scegliStrumento(st.strumento === 'gomma' ? 'sposta' : st.strumento);
+  disegnaPedine(); disegnaInterpreti(); impostaCampo(d.campo); scegliStrumento(st.strumento === 'gomma' ? 'sposta' : st.strumento);
   campo.imposta(d); player.vai(0); segna(false);
   if (copia) { segna(true); statoSalv.textContent = 'Copia non ancora salvata'; setTimeout(() => $('[name=titolo]', app).select(), 50); }
   else if (!orig) { statoSalv.textContent = 'Nuovo schema'; setTimeout(() => $('[name=titolo]', app).focus(), 50); }
@@ -950,6 +1062,7 @@ function route() {
   else if (v === 'm' && dec) vistaEditor(dec);
   else if (v === 'nuovo') vistaEditor(null);
   else if (v === 'copia' && dec) vistaEditor(dec, true);
+  else if (v === 'rosa') vistaRosa();
   else vistaLista();
 }
 
@@ -973,6 +1086,7 @@ async function avvio() {
     const r = await fetch('schemi.json?t=' + Date.now(), { cache: 'no-store' });
     const j = await r.json();
     st.schemi = (Array.isArray(j.schemi) ? j.schemi : []).map(normalizza);
+    st.rosa = normalizzaRosa(j.rosa);
   } catch {
     app.innerHTML = `<div class="vuoto"><h2>Impossibile caricare gli schemi</h2><p>Controlla la connessione a internet, poi riprova.</p><button class="btn primario" data-a="riprova">Riprova</button></div>`;
     $('[data-a=riprova]', app).addEventListener('click', () => location.reload());
