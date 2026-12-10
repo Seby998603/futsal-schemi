@@ -122,8 +122,10 @@ const chiediTesto = (iniz = '') => new Promise(res => {
   dl.addEventListener('close', () => res(dl.returnValue === 'ok' ? inp.value.trim() : null));
 });
 
-async function apiPost(path, body) {
-  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Futsal': '1' }, body: JSON.stringify(body || {}) });
+async function apiPost(path, body, keepalive = false) {
+  let r;
+  try { r = await fetch(path, { method: 'POST', keepalive, headers: { 'Content-Type': 'application/json', 'X-Futsal': '1' }, body: JSON.stringify(body || {}) }); }
+  catch { throw new Error('il server locale è spento: riapri l\'app Futsal Schemi dal Desktop'); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.errore || (r.status >= 500 ? 'il server locale ha avuto un problema, riprova' : 'richiesta rifiutata dal server locale'));
   return j;
@@ -157,9 +159,25 @@ function nomiDi(s) {
   for (const p of s.pedine) if (p.tipo === 'noi') { const n = s.nomi?.[p.id] || st.rosa.quintetto[p.id]; if (n) out[p.id] = n; }
   return out;
 }
-async function salvaDati(schemi, rosa = st.rosa) {
-  await apiPost('api/salva', { versione: 1, squadra: SQ.nome, rosa, schemi });
+async function salvaDati(schemi, rosa = st.rosa, keepalive = false) {
+  await apiPost('api/salva', { versione: 1, squadra: SQ.nome, rosa, schemi }, keepalive);
   st.schemi = schemi; st.rosa = rosa;
+}
+// copia di sicurezza nel browser dello schema che stai modificando: se chiudi prima del salvataggio
+// o il server è spento, alla riapertura viene recuperata e salvata
+const BOZZA_KEY = 'fgs-bozza';
+const scriviBozza = d => { try { localStorage.setItem(BOZZA_KEY, JSON.stringify({ quando: Date.now(), d })); } catch { /* memoria piena o non disponibile */ } };
+const leggiBozza = () => { try { return JSON.parse(localStorage.getItem(BOZZA_KEY) || 'null'); } catch { return null; } };
+const togliBozza = id => { try { if (leggiBozza()?.d?.id === id) localStorage.removeItem(BOZZA_KEY); } catch { /* niente */ } };
+const titoloSalvato = d => d.titolo.trim() || 'Schema senza titolo';
+const conSchema = (schemi, s) => schemi.some(x => x.id === s.id) ? schemi.map(x => x.id === s.id ? s : x) : [...schemi, s];
+async function recuperaBozza() {
+  const b = leggiBozza(); if (!b?.d?.id) return;
+  const s0 = st.schemi.find(s => s.id === b.d.id), salvato = s0 ? Date.parse(s0.aggiornato || 0) || 0 : 0;
+  if (s0 && b.quando <= salvato + 500) { localStorage.removeItem(BOZZA_KEY); return; }
+  const rec = normalizza({ ...b.d, titolo: titoloSalvato(b.d), aggiornato: new Date().toISOString() });
+  try { await salvaDati(conSchema(st.schemi, rec)); localStorage.removeItem(BOZZA_KEY); toast(`Recuperate le ultime modifiche di «${rec.titolo}»`); }
+  catch { /* server non raggiungibile: la bozza resta e si riprova alla prossima apertura */ }
 }
 
 function nuovoSchema() {
@@ -620,16 +638,28 @@ function vistaRosa() {
   const leggi = () => normalizzaRosa({ giocatori: ta.value.split('\n'), quintetto: Object.fromEntries(RUOLI.map(([x]) => [x, $(`[name=q-${x}]`, app).value])) });
   const lista = () => { dl.innerHTML = leggi().giocatori.map(g => `<option value="${esc(g)}">`).join(''); };
   lista();
-  app.addEventListener('input', function suInput() {
-    if (!$('.rosa', app)) { app.removeEventListener('input', suInput); return; }
-    st.dirty = true; stato.textContent = 'Modifiche non salvate'; stato.classList.add('sporco'); lista();
-  });
-  $('[data-a=salva-rosa]', app).addEventListener('click', async e => {
-    const b = e.currentTarget; b.disabled = true;
-    try { await salvaDati(st.schemi, leggi()); st.dirty = false; stato.textContent = 'Salvato'; stato.classList.remove('sporco'); toast('Rosa salvata. Per mostrarla ai giocatori: «Pubblica sul sito» dall\'elenco'); }
-    catch (err) { toast('Salvataggio non riuscito: ' + err.message, 'errore'); }
-    finally { b.disabled = false; }
-  });
+  let sporca = false, timer = null, attivo = true;
+  const salvaRosa = async (manuale = false) => {
+    clearTimeout(timer); if (!sporca && !manuale) return;
+    sporca = false; const r = leggi();
+    try {
+      await salvaDati(st.schemi, r);
+      if (attivo && !sporca) { stato.textContent = 'Salvato'; stato.className = 'stato-salv'; }
+      if (manuale) toast('Rosa salvata. Per mostrarla ai giocatori: «Pubblica sul sito» dall\'elenco');
+    } catch (err) {
+      sporca = true;
+      if (attivo) { stato.textContent = 'Non salvato: ' + err.message + '. Riprovo tra poco'; stato.className = 'stato-salv errore'; timer = setTimeout(salvaRosa, 5000); }
+    }
+  };
+  const suInput = () => {
+    sporca = true; st.dirty = true; stato.textContent = 'Salvataggio…'; stato.className = 'stato-salv sporco'; lista();
+    clearTimeout(timer); timer = setTimeout(salvaRosa, 1000);
+  };
+  app.addEventListener('input', suInput);
+  $('[data-a=salva-rosa]', app).addEventListener('click', () => salvaRosa(true));
+  const allaChiusura = () => { if (sporca) salvaDati(st.schemi, leggi(), true).catch(() => {}); };
+  addEventListener('pagehide', allaChiusura);
+  pulisci = () => { attivo = false; app.removeEventListener('input', suInput); removeEventListener('pagehide', allaChiusura); if (sporca) salvaRosa(); };
 }
 
 async function pubblica(e) {
@@ -823,7 +853,7 @@ function vistaEditor(id, copia = false) {
           <li><b>Blocco</b> mette una T: trascina per orientarla, clicca una T per girarla di 45°; con <b>Sposta</b> la giri dal pallino in fondo all'asta.</li>
           <li>Lascia la palla su una pedina per attaccarla: la segue negli spostamenti e nell'animazione.</li>
           <li><b>Zona</b> evidenzia un'area, <b>Etichetta</b> scrive sul campo; si copiano nella fase nuova.</li>
-          <li>Prova con ▶, poi <b>Salva</b>. Dall'elenco, <b>Pubblica sul sito</b> per mandarlo ai giocatori.</li>
+          <li>Prova con ▶. Tutto si salva da solo mentre lavori (anche se chiudi la finestra); <b>Salva</b> salva subito. Dall'elenco, <b>Pubblica sul sito</b> per mandarlo ai giocatori.</li>
         </ol><p>Scorciatoie: S M P T B Z E G per gli strumenti, spazio play, ⌘Z annulla, ⌘S salva.</p></details>
         <div class="zona-pericolo"${esiste ? '' : ' hidden'}><a class="btn piccolo ghost" data-a="duplica" href="#/copia/${encodeURIComponent(d.id)}" title="Crea una copia dell'ultima versione salvata">Duplica schema</a><button class="btn piccolo pericolo" data-a="elimina">Elimina schema</button></div>
       </aside>
@@ -831,7 +861,44 @@ function vistaEditor(id, copia = false) {
   </section>`;
 
   const statoSalv = $('.stato-salv', app);
-  const segna = (v = true) => { st.dirty = v; statoSalv.textContent = v ? 'Modifiche non salvate' : 'Salvato'; statoSalv.classList.toggle('sporco', v); };
+  // salvataggio automatico: ogni modifica parte da sola dopo poco; il bottone Salva (⌘S) salva subito
+  let sporco = false, timer = null, inCorso = null, ancora = false, attivo = true, eliminato = false;
+  const mostraStato = (t, cls = '') => { statoSalv.textContent = t; statoSalv.className = 'stato-salv' + (cls ? ' ' + cls : ''); };
+  const segna = (v = true) => {
+    sporco = v; st.dirty = v;
+    if (!v) { mostraStato('Salvato'); return; }
+    scriviBozza(d); mostraStato('Salvataggio…', 'sporco');
+    clearTimeout(timer); timer = setTimeout(salvaAuto, 1000);
+  };
+  const daSalvare = () => { const c = clone(d); c.titolo = titoloSalvato(d); c.aggiornato = new Date().toISOString(); return conSchema(st.schemi, c); };
+  const primoSalvataggio = () => {
+    if (esiste) return;
+    esiste = true;
+    if (!attivo) return;
+    document.title = `Modifica · ${SQ.nome}`; history.replaceState(null, '', '#/m/' + encodeURIComponent(d.id)); hashPrec = location.hash;
+    $('[data-a=esci]', app)?.setAttribute('href', '#/s/' + encodeURIComponent(d.id));
+    const z = $('.zona-pericolo', app); if (z) z.hidden = false;
+    $('[data-a=duplica]', app)?.setAttribute('href', '#/copia/' + encodeURIComponent(d.id));
+  };
+  function salvaAuto() {
+    clearTimeout(timer);
+    if (eliminato || !sporco) return inCorso || Promise.resolve();
+    if (inCorso) { ancora = true; return inCorso; }
+    sporco = false;
+    inCorso = (async () => {
+      try {
+        await salvaDati(daSalvare()); primoSalvataggio();
+        if (!sporco) { togliBozza(d.id); st.dirty = false; if (attivo) mostraStato(`Salvato alle ${new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`); }
+      } catch (err) {
+        sporco = true;
+        if (attivo) { mostraStato('Non salvato: ' + err.message + '. Riprovo tra poco (la copia resta nel browser)', 'errore'); timer = setTimeout(salvaAuto, 5000); }
+      } finally {
+        inCorso = null;
+        if (ancora) { ancora = false; salvaAuto(); }
+      }
+    })();
+    return inCorso;
+  }
   const memo = () => { storico.push(JSON.stringify(d)); if (storico.length > 150) storico.shift(); };
 
   const campo = new Campo($('.campo-host', app), {
@@ -949,9 +1016,10 @@ function vistaEditor(id, copia = false) {
     salva, annulla,
     elimina: async () => {
       if (!confirm(`Eliminare definitivamente lo schema «${d.titolo || 'senza titolo'}»?`)) return;
+      eliminato = true; clearTimeout(timer); await inCorso;
       const nuovi = st.schemi.filter(s => s.id !== d.id);
-      try { await salvaDati(nuovi); st.dirty = false; toast('Schema eliminato'); location.hash = '#/'; }
-      catch (err) { toast('Eliminazione non riuscita: ' + err.message, 'errore'); }
+      try { await salvaDati(nuovi); togliBozza(d.id); sporco = false; st.dirty = false; toast('Schema eliminato'); location.hash = '#/'; }
+      catch (err) { eliminato = false; toast('Eliminazione non riuscita: ' + err.message, 'errore'); }
     },
     'nuova-fase': () => {
       memo(); const i = player.fase;
@@ -1030,21 +1098,8 @@ function vistaEditor(id, copia = false) {
     disegnaPedine(); campo.imposta(d); player.vai(Math.min(player.fase, d.fasi.length - 1)); segna();
   }
   async function salva() {
-    const t = d.titolo.trim();
-    if (!t) { toast('Dai un titolo allo schema prima di salvarlo', 'errore'); $('[name=titolo]', app).focus(); return; }
-    d.titolo = t; d.aggiornato = new Date().toISOString();
-    const copia = clone(d), idx = st.schemi.findIndex(s => s.id === d.id);
-    const nuovi = idx >= 0 ? st.schemi.map(s => s.id === d.id ? copia : s) : [...st.schemi, copia];
-    const b = $('[data-a=salva]', app); b.disabled = true;
-    try {
-      await salvaDati(nuovi); segna(false);
-      if (!esiste) {
-        esiste = true; document.title = `Modifica · ${SQ.nome}`; history.replaceState(null, '', '#/m/' + encodeURIComponent(d.id)); hashPrec = location.hash;
-        $('[data-a=esci]', app).setAttribute('href', '#/s/' + encodeURIComponent(d.id)); $('.zona-pericolo', app).hidden = false; $('[data-a=duplica]', app).setAttribute('href', '#/copia/' + encodeURIComponent(d.id));
-      }
-      toast('Schema salvato. Per mandarlo ai giocatori: «Pubblica sul sito» dall\'elenco');
-    } catch (err) { toast('Salvataggio non riuscito: ' + err.message, 'errore'); }
-    finally { b.disabled = false; }
+    sporco = true; await inCorso; await salvaAuto();
+    if (!sporco) toast('Schema salvato. Per mandarlo ai giocatori: «Pubblica sul sito» dall\'elenco');
   }
   const clic = e => {
     const b = e.target.closest('button[data-a]'); if (b && azioni[b.dataset.a]) azioni[b.dataset.a]();
@@ -1062,22 +1117,25 @@ function vistaEditor(id, copia = false) {
   };
   document.addEventListener('keydown', tasti);
   const viaTasti = tastiPlayer(player);
-  const primaDiUscire = e => { if (st.dirty) { e.preventDefault(); e.returnValue = ''; } };
-  addEventListener('beforeunload', primaDiUscire);
+  // chiudendo la finestra: ultimo invio al server (la copia nel browser resta comunque)
+  const primaDiUscire = () => { if (sporco && !eliminato) { scriviBozza(d); salvaDati(daSalvare(), st.rosa, true).then(() => togliBozza(d.id), () => {}); } };
+  addEventListener('pagehide', primaDiUscire);
 
   disegnaPedine(); disegnaInterpreti(); impostaCampo(d.campo); scegliStrumento(st.strumento === 'gomma' ? 'sposta' : st.strumento);
   campo.imposta(d); player.vai(0); segna(false);
-  if (copia) { segna(true); statoSalv.textContent = 'Copia non ancora salvata'; setTimeout(() => $('[name=titolo]', app).select(), 50); }
-  else if (!orig) { statoSalv.textContent = 'Nuovo schema'; setTimeout(() => $('[name=titolo]', app).focus(), 50); }
-  pulisci = () => { player.distruggi(); campo.distruggi(); viaTasti(); app.removeEventListener('click', clic); document.removeEventListener('keydown', tasti); removeEventListener('beforeunload', primaDiUscire); };
+  if (copia) { segna(true); setTimeout(() => $('[name=titolo]', app).select(), 50); }
+  else if (!orig) { mostraStato('Nuovo schema: si salva da solo appena lo modifichi'); setTimeout(() => $('[name=titolo]', app).focus(), 50); }
+  pulisci = () => {
+    attivo = false; clearTimeout(timer); if (sporco) salvaAuto();
+    player.distruggi(); campo.distruggi(); viaTasti(); app.removeEventListener('click', clic); document.removeEventListener('keydown', tasti); removeEventListener('pagehide', primaDiUscire);
+  };
 }
 
 // ───────────────────────── navigazione e avvio ─────────────────────────
 function route() {
   if (ignoraHash) { ignoraHash = false; return; }
-  if (st.dirty && !confirm('Hai modifiche non salvate. Vuoi uscire senza salvare?')) { ignoraHash = true; location.hash = hashPrec; return; }
+  pulisci?.(); pulisci = null; hashPrec = location.hash; // uscendo, l'editor e la rosa salvano da soli
   st.dirty = false;
-  pulisci?.(); pulisci = null; hashPrec = location.hash;
   document.title = `Schemi · ${SQ.nome}`;
   const [v, id, extra] = location.hash.replace(/^#\/?/, '').split('/');
   const dec = id ? decodeURIComponent(id) : null;
@@ -1111,6 +1169,7 @@ async function avvio() {
     const j = await r.json();
     st.schemi = (Array.isArray(j.schemi) ? j.schemi : []).map(normalizza);
     st.rosa = normalizzaRosa(j.rosa);
+    if (st.editor) await recuperaBozza();
   } catch {
     app.innerHTML = `<div class="vuoto"><h2>Impossibile caricare gli schemi</h2><p>Controlla la connessione a internet, poi riprova.</p><button class="btn primario" data-a="riprova">Riprova</button></div>`;
     $('[data-a=riprova]', app).addEventListener('click', () => location.reload());

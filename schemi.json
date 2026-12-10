@@ -1,5 +1,9 @@
 {
-  "versione": 1,
-  "squadra": "Futsal Gymnica Scordia",
-  "schemi": []
+ "versione": 1,
+ "squadra": "Futsal Gymnica Scordia",
+ "rosa": {
+  "giocatori": [],
+  "quintetto": {}
+ },
+ "schemi": []
 }

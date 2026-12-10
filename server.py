@@ -17,7 +17,8 @@ PORT = int(os.environ.get("FUTSAL_PORT", "5078"))
 ROOT = Path(__file__).resolve().parent
 DATI = ROOT / "schemi.json"
 BACKUP = ROOT / "backup"
-KEEP_BACKUP = 50
+KEEP_BACKUP = 300
+BACKUP_OGNI = 300  # secondi tra un backup e l'altro
 MAX_BYTES = 5 * 1024 * 1024
 HOST_OK = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 STATICI = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/app.css": "app.css",
@@ -97,7 +98,9 @@ class Gestore(SimpleHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError) as e:
             return self.risposta(400, {"errore": f"dati non validi: {e}"})
         BACKUP.mkdir(exist_ok=True)
-        if DATI.exists():
+        precedenti = sorted(BACKUP.glob("schemi-*.json"))
+        recente = precedenti and time.time() - precedenti[-1].stat().st_mtime < BACKUP_OGNI
+        if DATI.exists() and not recente:
             (BACKUP / time.strftime("schemi-%Y%m%d-%H%M%S.json")).write_bytes(DATI.read_bytes())
             for vecchio in sorted(BACKUP.glob("schemi-*.json"))[:-KEEP_BACKUP]:
                 vecchio.unlink()

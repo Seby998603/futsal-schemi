@@ -465,3 +465,5 @@ dialog.finestra::backdrop { background: rgba(7, 13, 20, .55); }
 .campo.editabile[data-strumento="sposta"] .maniglia-rot { display: inline; cursor: grab; }
 .campo.editabile[data-strumento="blocco"] .segno.blocco { pointer-events: all; cursor: pointer; }
 .campo.editabile[data-strumento="gomma"] .segno.blocco:hover .tratto { stroke: var(--pericolo); }
+.stato-salv.errore { color: var(--pericolo); font-weight: 600; }
+.stato-salv.errore::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
