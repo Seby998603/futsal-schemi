@@ -1,0 +1,28 @@
+# Roadmap · Futsal Schemi
+
+Ogni milestone si chiude con prova nel browser (Mac e telefono) e pubblicazione su GitHub Pages.
+
+## M0 — Prima versione ✅ (10/12/2026)
+Editor locale, schemi a fasi animate con frecce, ruoli + avversari, metà/intero campo, 5 categorie, sito pubblico in sola lettura.
+
+## M1 — Identità grafica (con impeccable) ⏳ in corso
+- [ ] 1. Installare impeccable e analizzare l'app attuale con i suoi strumenti di revisione
+- [ ] 2. Proporre 2-3 direzioni visive (bianco/azzurro) e scegliere
+- [ ] 3. Applicare la direzione a elenco, scheda schema, editor e campo
+- [ ] 4. Rifinire: telefono, chiaro/scuro, accessibilità, animazioni
+
+## M2 — Editor più potente
+- [ ] 1. Frecce curve
+- [ ] 2. Palla "attaccata" al giocatore
+- [ ] 3. Duplicare schemi / copiare fasi tra schemi
+- [ ] 4. Etichette e zone evidenziate sul campo
+
+## M3 — Esperienza giocatori
+- [ ] 1. Funzionamento offline
+- [ ] 2. Modalità "Studia" (evidenzia il proprio ruolo)
+- [ ] 3. Link diretto a una fase
+
+## M4 — Gestione squadra
+- [ ] 1. Rosa con nomi in sovrimpressione
+- [ ] 2. Stampa / PDF degli schemi
+- [ ] 3. Ordine personalizzato e schemi "in evidenza"
