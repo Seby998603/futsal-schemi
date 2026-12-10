@@ -17,10 +17,10 @@ Editor locale, schemi a fasi animate con frecce, ruoli + avversari, metà/intero
 - [x] 3. Duplicare schemi / copiare fasi tra schemi
 - [x] 4. Etichette e zone evidenziate sul campo
 
-## M3 — Esperienza giocatori
-- [ ] 1. Funzionamento offline
-- [ ] 2. Modalità "Studia" (evidenzia il proprio ruolo)
-- [ ] 3. Link diretto a una fase
+## M3 — Esperienza giocatori ✅ (10/12/2026)
+- [x] 1. Funzionamento offline
+- [x] 2. Modalità "Studia" (evidenzia il proprio ruolo)
+- [x] 3. Link diretto a una fase
 
 ## M4 — Gestione squadra
 - [ ] 1. Rosa con nomi in sovrimpressione

@@ -77,7 +77,9 @@ const TERRENO = `<g class="terreno">
 </g>`;
 
 // ───────────────────────── stato ─────────────────────────
-const st = { schemi: [], editor: false, filtro: 'tutte', cerca: '', velocita: 1, loop: false, strumento: 'sposta', dirty: false };
+const RUOLO_KEY = 'fgs-ruolo';
+const leggiRuolo = () => { try { return localStorage.getItem(RUOLO_KEY) || ''; } catch { return ''; } };
+const st = { schemi: [], editor: false, ruolo: leggiRuolo(), filtro: 'tutte', cerca: '', velocita: 1, loop: false, strumento: 'sposta', dirty: false };
 const app = document.getElementById('app');
 let pulisci = null, hashPrec = location.hash, ignoraHash = false;
 
@@ -233,8 +235,32 @@ class Campo {
     this.nodi.clear(); $$('.pedina', this.gP).forEach(n => this.nodi.set(n.dataset.id, n));
     this.gF.innerHTML = frecceMarkup(frecce, this.edit, pos, this.k);
     this.frecceVisibili(fv);
+    if (this.focus) this.applicaFocus();
   }
   ridisegna() { if (this.pos) this.mostra(this.pos, this.frecce, this.fv, this.segni); }
+  // modalità Studia: il ruolo scelto resta acceso con le sue frecce, il resto si attenua
+  evidenzia(ruolo) { this.focus = ruolo || null; this.applicaFocus(); }
+  applicaFocus() {
+    const r = this.focus && this.pos?.[this.focus] ? this.focus : null, q = r && this.pos[r];
+    this.svg.classList.toggle('studio', !!r);
+    for (const [id, n] of this.nodi) {
+      n.classList.toggle('spento', !!r && id !== r && id !== 'palla');
+      n.classList.toggle('fuoco', id === r);
+      const alone = n.querySelector('.alone');
+      if (id === r && !alone) {
+        const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        c.setAttribute('class', 'alone'); c.setAttribute('r', R_PED + 0.42); n.prepend(c);
+      } else if (id !== r && alone) alone.parentNode.removeChild(alone);
+    }
+    const palla = this.pos?.palla, conPalla = palla && q && dist(palla, q) < R_PED * this.k + 0.6;
+    $$('.freccia', this.gF).forEach(g => {
+      const f = this.frecce[+g.dataset.i]; if (!f) return;
+      const mia = !r || dist(f.da, q) < R_PED * this.k + 0.8
+        || (f.tipo !== 'movimento' && conPalla && dist(f.da, palla) < 1)
+        || (f.tipo === 'passaggio' && dist(f.a, q) < R_PED * this.k + 1);
+      g.classList.toggle('spenta', !mia);
+    });
+  }
   sposta(pos) { for (const [id, n] of this.nodi) { const q = pos[id]; if (q) n.setAttribute('transform', trPed(q, this.k)); } }
   frecceVisibili(v) { this.fv = v; this.gF.classList.toggle('nascoste', !v); this.gS.classList.toggle('nascoste', !v); }
   punto(e) { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(this.root.getScreenCTM().inverse()); return [p.x, p.y]; }
@@ -515,7 +541,7 @@ async function pubblica(e) {
 }
 
 // ───────────────────────── vista: schema ─────────────────────────
-function vistaSchema(id) {
+function vistaSchema(id, faseIniz = 1) {
   const s = st.schemi.find(x => x.id === id);
   if (!s) { app.innerHTML = `<div class="vuoto"><h2>Schema non trovato</h2><p>Forse è stato rinominato o eliminato.</p><a class="btn primario" href="#/">Torna agli schemi</a></div>`; return; }
   document.title = `${s.titolo} · ${SQ.nome}`;
@@ -533,6 +559,10 @@ function vistaSchema(id) {
       <div class="controlli-palco">${controlliMarkup(true)}</div>
     </div>
     <aside class="lato${n > 1 ? ' con-fasi' : ''}">
+      <div class="studia"><h2>Studia il tuo ruolo</h2><div class="chips" role="group" aria-label="Evidenzia un ruolo">
+        <button class="chip" data-ruolo="" aria-pressed="false">Tutti</button>
+        ${RUOLI.filter(([r]) => s.pedine.some(p => p.id === r)).map(([r, nome]) => `<button class="chip" data-ruolo="${r}" title="${esc(nome)}" aria-pressed="false">${r}</button>`).join('')}
+      </div></div>
       ${s.descrizione ? `<p class="desc">${esc(s.descrizione).replace(/\n/g, '<br>')}</p>` : ''}
       ${n > 1 ? `<div class="elenco-fasi"><h2>Fasi</h2>${s.fasi.map((f, k) => `<button class="fase-voce" data-fase="${k}"><b>${k + 1}</b><span>${esc(f.nota) || 'Fase ' + (k + 1)}</span></button>`).join('')}</div>` : ''}
       ${legendaMarkup(s)}
@@ -559,9 +589,23 @@ function vistaSchema(id) {
     nota.textContent = t || (n > 1 ? 'Nessuna nota per questa fase.' : 'Schema a una sola fase: guarda le posizioni e le frecce.');
     nota.classList.toggle('vuota', !t);
     voci.forEach((v, k) => { v.classList.toggle('att', k === i); if (k === i) v.setAttribute('aria-current', 'step'); else v.removeAttribute('aria-current'); });
+    // l'indirizzo segue la fase: «Condividi» o un link copiato portano dritti qui
+    const h = `#/s/${encodeURIComponent(s.id)}${i > 0 ? '/' + (i + 1) : ''}`;
+    if (location.hash !== h) { history.replaceState(null, '', h); hashPrec = location.hash; }
   });
   agg = montaControlli(app, player, () => s);
-  player.vai(0);
+  const ruoli = $$('[data-ruolo]', app);
+  const studia = r => {
+    if (r && !s.pedine.some(p => p.id === r)) r = '';
+    ruoli.forEach(b => { const on = b.dataset.ruolo === r; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    campo.evidenzia(r);
+  };
+  ruoli.forEach(b => b.addEventListener('click', () => {
+    st.ruolo = b.dataset.ruolo; try { localStorage.setItem(RUOLO_KEY, st.ruolo); } catch { /* memoria non disponibile */ }
+    studia(st.ruolo);
+  }));
+  studia(st.ruolo);
+  player.vai(Math.min(Math.max(1, faseIniz), n) - 1);
   voci.forEach(v => v.addEventListener('click', () => player.vai(+v.dataset.fase)));
 
   // proiezione: campo e nota a tutto schermo per la palestra
@@ -588,8 +632,9 @@ function vistaSchema(id) {
   $('[data-a=condividi]', app).addEventListener('click', async () => {
     const url = location.href;
     try {
-      if (navigator.share) await navigator.share({ title: s.titolo, text: `Schema: ${s.titolo}`, url });
-      else { await navigator.clipboard.writeText(url); toast('Link copiato: incollalo nel gruppo della squadra'); }
+      const testo = `Schema: ${s.titolo}${player.fase > 0 ? ` – fase ${player.fase + 1}` : ''}`;
+      if (navigator.share) await navigator.share({ title: s.titolo, text: testo, url });
+      else { await navigator.clipboard.writeText(url); toast(player.fase > 0 ? `Link alla fase ${player.fase + 1} copiato: incollalo nel gruppo della squadra` : 'Link copiato: incollalo nel gruppo della squadra'); }
     } catch { /* condivisione annullata */ }
   });
   const viaTasti = tastiPlayer(player);
@@ -898,10 +943,10 @@ function route() {
   st.dirty = false;
   pulisci?.(); pulisci = null; hashPrec = location.hash;
   document.title = `Schemi · ${SQ.nome}`;
-  const [v, id] = location.hash.replace(/^#\/?/, '').split('/');
+  const [v, id, extra] = location.hash.replace(/^#\/?/, '').split('/');
   const dec = id ? decodeURIComponent(id) : null;
   scrollTo(0, 0);
-  if (v === 's' && dec) vistaSchema(dec);
+  if (v === 's' && dec) vistaSchema(dec, parseInt(extra, 10) || 1);
   else if (v === 'm' && dec) vistaEditor(dec);
   else if (v === 'nuovo') vistaEditor(null);
   else if (v === 'copia' && dec) vistaEditor(dec, true);
@@ -920,6 +965,9 @@ async function avvio() {
     try { const r = await fetch('api/stato', { cache: 'no-store' }); if (r.ok) st.editor = (await r.json()).editor === true; } catch { /* nessun server locale */ }
   }
   document.getElementById('modalita').hidden = !st.editor;
+  const segnaRete = () => { document.getElementById('offline').hidden = navigator.onLine; };
+  addEventListener('online', segnaRete); addEventListener('offline', segnaRete); segnaRete();
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { /* niente offline, il sito funziona lo stesso */ });
   document.body.classList.toggle('allenatore', st.editor);
   try {
     const r = await fetch('schemi.json?t=' + Date.now(), { cache: 'no-store' });

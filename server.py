@@ -22,7 +22,7 @@ MAX_BYTES = 5 * 1024 * 1024
 HOST_OK = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 STATICI = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/app.css": "app.css",
            "/config.js": "config.js", "/schemi.json": "schemi.json", "/icona.svg": "icona.svg",
-           "/icona.png": "icona.png", "/manifest.webmanifest": "manifest.webmanifest"}
+           "/icona.png": "icona.png", "/manifest.webmanifest": "manifest.webmanifest", "/sw.js": "sw.js"}
 TIPI = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
         ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
         ".webmanifest": "application/manifest+json", ".woff2": "font/woff2"}
