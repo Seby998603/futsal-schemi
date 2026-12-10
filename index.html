@@ -14,12 +14,17 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<!-- punte delle frecce, condivise da tutti i campi della pagina -->
+<!-- definizioni condivise da tutti i campi: punte delle frecce e trama del parquet -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
-    <marker id="mk-movimento" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ffffff"/></marker>
-    <marker id="mk-passaggio" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#f7c948"/></marker>
-    <marker id="mk-tiro" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff7a45"/></marker>
+    <marker id="mk-movimento" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4.4" markerHeight="4.4" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--c-movimento)"/></marker>
+    <marker id="mk-passaggio" viewBox="-1 -1 12 12" refX="6" refY="5" markerWidth="3.8" markerHeight="3.8" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--c-palla)" stroke="#0f2a44" stroke-width="1.1" stroke-linejoin="round"/></marker>
+    <marker id="mk-tiro" viewBox="-1 -1 14 12" refX="7" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto"><path d="M0 0L10 5L0 10zM3 0L13 5L3 10z" fill="#ffffff" stroke="#0f2a44" stroke-width="1" stroke-linejoin="round"/></marker>
+    <pattern id="pat-parquet" width="7" height="1" patternUnits="userSpaceOnUse">
+      <rect class="base" width="7" height="1"/>
+      <rect class="listone" y=".5" width="7" height=".5"/>
+      <path class="giunto" d="M0 .5H7M0 1H7M1.2 0V.5M4.7 0V.5M2.9 .5V1M6.2 .5V1"/>
+    </pattern>
   </defs>
 </svg>
 <header class="testata">
@@ -27,7 +32,7 @@
     <span class="stemma" id="stemma"></span>
     <span class="nome"><strong id="nome-squadra"></strong><small>Schemi di gioco</small></span>
   </a>
-  <span class="modalita" id="modalita" hidden>Modalità allenatore</span>
+  <span class="modalita" id="modalita" hidden>Allenatore</span>
 </header>
 <main id="app"><p class="caricamento">Caricamento…</p></main>
 <div id="toast" role="status" aria-live="polite"></div>

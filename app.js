@@ -18,7 +18,7 @@ const STRUMENTI = [
   ['sposta', 'Sposta', 'S', 'Trascina pedine e palla'],
   ['movimento', 'Movimento', 'M', 'Freccia tratteggiata: corsa senza palla'],
   ['passaggio', 'Passaggio', 'P', 'Freccia gialla: passaggio'],
-  ['tiro', 'Tiro', 'T', 'Freccia arancione: tiro in porta'],
+  ['tiro', 'Tiro', 'T', 'Freccia bianca a doppia punta: tiro in porta'],
   ['gomma', 'Gomma', 'G', 'Clicca una freccia per cancellarla'],
 ];
 const R_PED = 0.85, R_PALLA = 0.42;
@@ -36,11 +36,27 @@ const ICO = {
   inizio: '<svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>',
   indietro: '<svg viewBox="0 0 24 24"><path d="M15.5 5 8.5 12l7 7 1.5-1.5L11.5 12 17 6.5z"/></svg>',
   avanti: '<svg viewBox="0 0 24 24"><path d="M8.5 5 7 6.5l5.5 5.5L7 17.5 8.5 19l7-7z"/></svg>',
+  rivedi: '<svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>',
+  loop: '<svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg>',
+  proietta: '<svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg>',
+  chiudi: '<svg viewBox="0 0 24 24"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z"/></svg>',
+  condividi: '<svg viewBox="0 0 24 24"><path d="M12 3 7.5 7.5 8.9 8.9 11 6.8V15h2V6.8l2.1 2.1 1.4-1.4zM5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6h-2v6H7v-6z"/></svg>',
+  indietroLista: '<svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>',
 };
+const NOMI_RUOLO = Object.fromEntries(RUOLI);
+const ICO_STRUM = {
+  sposta: '<svg viewBox="0 0 22 12" aria-hidden="true"><circle cx="11" cy="6" r="5" fill="currentColor"/></svg>',
+  movimento: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h13" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2" fill="none"/><path d="M14 1.5 21 6l-7 4.5z" fill="currentColor"/></svg>',
+  passaggio: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h13" stroke="#0f2a44" stroke-width="4.5" fill="none"/><path d="M1 6h13" stroke="#f7c948" stroke-width="2.5" fill="none"/><path d="M13.5 1.5 21 6l-7.5 4.5z" fill="#f7c948" stroke="#0f2a44" stroke-width="1.2"/></svg>',
+  tiro: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h11" stroke="#0f2a44" stroke-width="5" fill="none"/><path d="M1 6h11" stroke="#fff" stroke-width="2.6" fill="none"/><path d="M10 1.5 16 6l-6 4.5zM14 1.5 20.5 6 14 10.5z" fill="#fff" stroke="#0f2a44" stroke-width="1.1"/></svg>',
+  gomma: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M6 10.5 2.5 7 9 .5 15.5 7l-3.5 3.5zM12 10.5h8" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/></svg>',
+};
+const riduciMoto = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const TERRENO = `<g class="terreno">
 <rect class="fondo" x="-1.7" y="-1.2" width="43.4" height="22.4"/>
 <rect class="parquet" x="0" y="0" width="40" height="20"/>
+<path class="area" d="M0 2.5A6 6 0 0 1 6 8.5V11.5A6 6 0 0 1 0 17.5ZM40 2.5A6 6 0 0 0 34 8.5V11.5A6 6 0 0 0 40 17.5Z"/>
 <g class="porte"><rect x="-1" y="8.5" width="1" height="3"/><rect x="40" y="8.5" width="1" height="3"/></g>
 <g class="linee">
 <rect x="0" y="0" width="40" height="20"/>
@@ -81,7 +97,7 @@ function toast(msg, tipo = '') {
 async function apiPost(path, body) {
   const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Futsal': '1' }, body: JSON.stringify(body || {}) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.errore || `errore ${r.status}`);
+  if (!r.ok) throw new Error(j.errore || (r.status >= 500 ? 'il server locale ha avuto un problema, riprova' : 'richiesta rifiutata dal server locale'));
   return j;
 }
 
@@ -105,35 +121,56 @@ function nuovoSchema() {
 }
 
 // ───────────────────────── disegno SVG ─────────────────────────
-function pedineMarkup(s, pos, vert) {
+// ordine di disegno: avversari sotto, poi i nostri, la palla sempre sopra
+const STRATO = { avv: 0, noi: 1, palla: 2 };
+const trPed = (q, k) => `translate(${q[0]} ${q[1]})${k !== 1 ? ` scale(${k})` : ''}`;
+function pedineMarkup(s, pos, vert, k = 1) {
   const rot = vert ? ' transform="rotate(90)"' : '';
-  return [...s.pedine].sort((a, b) => (a.tipo === 'palla') - (b.tipo === 'palla')).map(p => {
+  return [...s.pedine].sort((a, b) => STRATO[a.tipo] - STRATO[b.tipo]).map(p => {
     const q = pos[p.id]; if (!q) return '';
-    const tr = `translate(${q[0]} ${q[1]})`;
+    const tr = trPed(q, k);
     if (p.tipo === 'palla') return `<g class="pedina palla" data-id="palla" transform="${tr}"><circle class="corpo" r="${R_PALLA}"/><path class="cuciture" d="M-.42 0H.42M0 -.42V.42"/></g>`;
     const cls = p.tipo === 'avv' ? 'avv' : p.id === 'P' ? 'noi portiere' : 'noi';
     const lbl = p.tipo === 'avv' ? p.id.slice(1) : p.id;
-    return `<g class="pedina ${cls}" data-id="${p.id}" transform="${tr}"><circle class="corpo" r="${R_PED}"/><text class="lbl${lbl.length > 1 ? ' due' : ''}"${rot}>${lbl}</text></g>`;
+    const anello = p.id === 'P' ? `<circle class="anello" r="${R_PED + 0.13}"/>` : '';
+    return `<g class="pedina ${cls}" data-id="${p.id}" transform="${tr}">${anello}<circle class="corpo" r="${R_PED}"/><text class="lbl${lbl.length > 1 ? ' due' : ''}"${rot}>${lbl}</text></g>`;
   }).join('');
 }
+// accorcia le frecce che partono o arrivano su una pedina, così la punta resta visibile
+function accorcia(f, pos, k = 1) {
+  if (!pos) return f;
+  let da = f.da.map(Number), a = f.a.map(Number);
+  const pedine = Object.entries(pos).filter(([id]) => id !== 'palla').map(([, q]) => q);
+  const vicino = p => pedine.find(q => dist(q, p) < R_PED * k * 0.98);
+  const lun = dist(da, a);
+  const qa = vicino(a); if (qa && lun > 2.2) a = verso(a, da, Math.max(0, R_PED * k + 0.55 - dist(qa, a)));
+  const qd = vicino(da); if (qd && lun > 2.2) da = verso(da, a, Math.max(0, R_PED * k + 0.05 - dist(qd, da)));
+  return { ...f, da, a };
+}
 const dFreccia = f => `M${+f.da[0]} ${+f.da[1]}L${+f.a[0]} ${+f.a[1]}`;
-function frecceMarkup(frecce = [], hit = false) {
-  return frecce.map((f, i) => TIPI_FRECCIA.includes(f.tipo) ? `<g class="freccia ${f.tipo}" data-i="${i}"><path class="tratto" d="${dFreccia(f)}" marker-end="url(#mk-${f.tipo})"/>${hit ? `<path class="hit" d="${dFreccia(f)}"/>` : ''}</g>` : '').join('');
+function frecceMarkup(frecce = [], hit = false, pos = null, k = 1) {
+  return frecce.map((f0, i) => {
+    if (!TIPI_FRECCIA.includes(f0.tipo)) return '';
+    const f = accorcia(f0, pos, k), d = dFreccia(f);
+    const fodero = f.tipo !== 'movimento' ? `<path class="fodero" d="${d}"/>` : '';
+    return `<g class="freccia ${f.tipo}" data-i="${i}">${fodero}<path class="tratto" d="${d}" marker-end="url(#mk-${f.tipo})"/>${hit ? `<path class="hit" d="${dFreccia(f0)}"/>` : ''}</g>`;
+  }).join('');
 }
 let nClip = 0;
 function anteprimaSVG(s) {
-  const f = s.fasi[0], [x, y, w, h] = BOX[s.campo], id = 'clip' + (++nClip);
-  return `<svg class="mini" viewBox="${x} ${y} ${w} ${h}" aria-hidden="true"><defs><clipPath id="${id}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath></defs><g clip-path="url(#${id})">${TERRENO}<g>${frecceMarkup(f.frecce)}</g><g>${pedineMarkup(s, f.pos, false)}</g></g></svg>`;
+  const f = s.fasi[0], [x, y, w, h] = BOX[s.campo], id = 'clip' + (++nClip), k = 1.35;
+  return `<svg class="mini" viewBox="${x} ${y} ${w} ${h}" aria-hidden="true"><defs><clipPath id="${id}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath></defs><g clip-path="url(#${id})">${TERRENO}<g>${frecceMarkup(f.frecce, false, f.pos, k)}</g><g>${pedineMarkup(s, f.pos, false, k)}</g></g></svg>`;
 }
 
 class Campo {
   constructor(host, opz = {}) {
     this.opz = opz; this.edit = !!opz.editabile;
     const cid = 'clip' + (++nClip);
-    host.innerHTML = `<svg class="campo${this.edit ? ' editabile' : ''}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Campo da futsal"><defs><clipPath id="${cid}"><rect class="clip-rect"/></clipPath></defs><g class="radice"><g clip-path="url(#${cid})">${TERRENO}<g class="g-frecce"></g><g class="g-temp"></g><g class="g-pedine"></g></g></g></svg>`;
+    this.host = host;
+    host.innerHTML = `<svg class="campo${this.edit ? ' editabile' : ''}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(opz.etichetta || 'Campo da futsal')}"><defs><clipPath id="${cid}"><rect class="clip-rect"/></clipPath></defs><g class="radice"><g clip-path="url(#${cid})">${TERRENO}<g class="g-frecce"></g><g class="g-temp"></g><g class="g-pedine"></g></g></g></svg>`;
     this.svg = host.firstElementChild; this.root = $('.radice', this.svg); this.clip = $('.clip-rect', this.svg);
     this.gF = $('.g-frecce', this.svg); this.gT = $('.g-temp', this.svg); this.gP = $('.g-pedine', this.svg);
-    this.nodi = new Map(); this.vert = false; this.fv = true;
+    this.nodi = new Map(); this.vert = false; this.fv = true; this.k = 1;
     this._rs = () => { if (!this.s) return; const v = this.calcVert(); if (v !== this.vert) { this.vert = v; this.layout(); this.ridisegna(); } };
     addEventListener('resize', this._rs);
     if (this.edit) this.ascolta();
@@ -147,16 +184,19 @@ class Campo {
     else { this.svg.setAttribute('viewBox', `${x} ${y} ${w} ${h}`); this.root.removeAttribute('transform'); }
     this.svg.classList.toggle('vert', this.vert);
     this.svg.classList.toggle('intero', this.s.campo === 'intero');
+    // pedine più grandi quando il campo intero sta in verticale sul telefono
+    this.k = this.vert && this.s.campo === 'intero' ? 1.3 : this.vert ? 1.1 : 1;
+    this.host.style.setProperty('--ar', this.vert ? w / h : h / w);
   }
   mostra(pos, frecce, fv = true) {
     this.pos = pos; this.frecce = frecce;
-    this.gP.innerHTML = pedineMarkup(this.s, pos, this.vert);
+    this.gP.innerHTML = pedineMarkup(this.s, pos, this.vert, this.k);
     this.nodi.clear(); $$('.pedina', this.gP).forEach(n => this.nodi.set(n.dataset.id, n));
-    this.gF.innerHTML = frecceMarkup(frecce, this.edit);
+    this.gF.innerHTML = frecceMarkup(frecce, this.edit, pos, this.k);
     this.frecceVisibili(fv);
   }
   ridisegna() { if (this.pos) this.mostra(this.pos, this.frecce, this.fv); }
-  sposta(pos) { for (const [id, n] of this.nodi) { const q = pos[id]; if (q) n.setAttribute('transform', `translate(${q[0]} ${q[1]})`); } }
+  sposta(pos) { for (const [id, n] of this.nodi) { const q = pos[id]; if (q) n.setAttribute('transform', trPed(q, this.k)); } }
   frecceVisibili(v) { this.fv = v; this.gF.classList.toggle('nascoste', !v); }
   punto(e) { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(this.root.getScreenCTM().inverse()); return [p.x, p.y]; }
   distruggi() { removeEventListener('resize', this._rs); }
@@ -182,7 +222,7 @@ class Campo {
       if (this.drag) {
         const p = this.punto(e), q = limita([p[0] + this.drag.off[0], p[1] + this.drag.off[1]], this.s.campo);
         this.pos[this.drag.id] = q; this.drag.mosso = true;
-        this.nodi.get(this.drag.id)?.setAttribute('transform', `translate(${q[0]} ${q[1]})`);
+        this.nodi.get(this.drag.id)?.setAttribute('transform', trPed(q, this.k));
       } else if (this.disegno) {
         this.disegno.a = limita(this.punto(e), this.s.campo);
         this.gT.innerHTML = frecceMarkup([this.disegno]);
@@ -210,8 +250,9 @@ function creaPlayer(campo, getS, onAgg) {
   }
   function anima(da, a, tk) {
     return new Promise(res => {
-      const s = getS(), P0 = s.fasi[da].pos, P1 = s.fasi[a].pos, D = 1300 / st.velocita, t0 = performance.now();
+      const s = getS(), P0 = s.fasi[da].pos, P1 = s.fasi[a].pos, D = riduciMoto() ? 1 : 1300 / st.velocita, t0 = performance.now();
       occupato = true; campo.frecceVisibili(false);
+      onAgg(a, inCorso, true); // nota e contatore passano subito alla fase in arrivo
       const passo = now => {
         if (tk !== token) { occupato = false; return res(false); }
         const t = Math.min(1, (now - t0) / D), k = ease(t), pos = {};
@@ -254,18 +295,20 @@ function creaPlayer(campo, getS, onAgg) {
   };
 }
 
-const CONTROLLI = `<div class="controlli">
+const controlliMarkup = (proietta = false) => `<div class="controlli">
   <div class="tasti">
     <button class="tondo" data-p="inizio" title="Prima fase" aria-label="Prima fase">${ICO.inizio}</button>
     <button class="tondo" data-p="indietro" title="Fase precedente (←)" aria-label="Fase precedente">${ICO.indietro}</button>
     <button class="tondo grande" data-p="play" title="Play / pausa (spazio)" aria-label="Play">${ICO.play}</button>
     <button class="tondo" data-p="avanti" title="Fase successiva (→)" aria-label="Fase successiva">${ICO.avanti}</button>
   </div>
-  <div class="pallini" aria-label="Fasi"></div>
+  <div class="pallini" role="group" aria-label="Fasi"></div>
   <div class="opzioni">
     <select data-p="vel" aria-label="Velocità"><option value="0.5">0.5×</option><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
-    <button class="tog" data-p="loop" title="Ripeti in loop">↻ Loop</button>
+    <button class="tog" data-p="loop" title="Ripeti in loop" aria-label="Loop" aria-pressed="false">${ICO.loop}<span>Loop</span></button>
+    ${proietta ? `<button class="tog" data-p="proietta" title="Campo a tutto schermo per la palestra (F)" aria-label="Proietta">${ICO.proietta}<span>Proietta</span></button>` : ''}
   </div>
+  ${st.editor && !proietta ? '<p class="una-fase-msg">Una sola fase: aggiungi «+ Nuova fase» per animare lo schema.</p>' : ''}
 </div>`;
 
 function montaControlli(root, player, getS) {
@@ -277,19 +320,24 @@ function montaControlli(root, player, getS) {
     else if (a === 'inizio') player.vai(0);
     else if (a === 'indietro') player.passo(-1);
     else if (a === 'avanti') player.passo(1);
-    else if (a === 'loop') { st.loop = !st.loop; b.classList.toggle('on', st.loop); }
+    else if (a === 'loop') { st.loop = !st.loop; b.classList.toggle('on', st.loop); b.setAttribute('aria-pressed', st.loop); }
     else if (a === 'punto') player.vai(+b.dataset.i);
   });
   const vel = $('[data-p=vel]', box); vel.value = String(st.velocita);
   vel.addEventListener('change', () => { st.velocita = +vel.value; });
-  $('[data-p=loop]', box).classList.toggle('on', st.loop);
+  const lp = $('[data-p=loop]', box); lp.classList.toggle('on', st.loop); lp.setAttribute('aria-pressed', st.loop);
+  const pal = $('.pallini', box);
   return (i, inCorso) => {
     const n = getS().fasi.length, bp = $('[data-p=play]', box);
-    bp.innerHTML = inCorso ? ICO.pausa : ICO.play; bp.setAttribute('aria-label', inCorso ? 'Pausa' : 'Play');
-    bp.disabled = n < 2;
+    const fine = !inCorso && n > 1 && i >= n - 1;
+    bp.innerHTML = inCorso ? ICO.pausa : fine ? ICO.rivedi : ICO.play;
+    bp.setAttribute('aria-label', inCorso ? 'Pausa' : fine ? 'Riguarda dall\'inizio' : 'Play');
+    box.classList.toggle('una-fase', n < 2);
     $('[data-p=indietro]', box).disabled = i === 0; $('[data-p=inizio]', box).disabled = i === 0;
     $('[data-p=avanti]', box).disabled = i >= n - 1;
-    $('.pallini', box).innerHTML = Array.from({ length: n }, (_, k) => `<button class="punto${k === i ? ' att' : ''}" data-p="punto" data-i="${k}" aria-label="Fase ${k + 1}"${k === i ? ' aria-current="step"' : ''}>${k + 1}</button>`).join('');
+    // i pallini si ricreano solo se cambia il numero di fasi, così il focus resta dov'è
+    if (pal.children.length !== n) pal.innerHTML = Array.from({ length: n }, (_, k) => `<button class="punto" data-p="punto" data-i="${k}" aria-label="Fase ${k + 1}">${k + 1}</button>`).join('');
+    [...pal.children].forEach((b, k) => { b.classList.toggle('att', k === i); b.classList.toggle('fatto', k < i); if (k === i) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
   };
 }
 
@@ -304,25 +352,43 @@ function tastiPlayer(player) {
   return () => document.removeEventListener('keydown', h);
 }
 
-const LEGENDA = `<ul class="legenda">
-  <li><i class="pt noi"></i>Noi</li><li><i class="pt por"></i>Portiere</li><li><i class="pt avv"></i>Avversari</li><li><i class="pt palla"></i>Palla</li>
-  <li><i class="ln mov"></i>Movimento</li><li><i class="ln pas"></i>Passaggio</li><li><i class="ln tir"></i>Tiro</li>
-</ul>`;
+// legenda disegnata con gli stessi stili del campo
+const camp = (contenuto, vb = '-1.02 -1.02 2.04 2.04', cls = '') => `<svg class="campo ${cls}" viewBox="${vb}" aria-hidden="true"><rect x="-5" y="-5" width="20" height="20" class="parquet-legenda" fill="url(#pat-parquet)"/>${contenuto}</svg>`;
+function legendaMarkup(s) {
+  const ped = (id, tipo) => pedineMarkup({ pedine: [{ id, tipo }] }, { [id]: [0, 0] }, false);
+  const ruoli = RUOLI.filter(([r]) => s.pedine.some(p => p.id === r));
+  const avv = s.pedine.some(p => p.tipo === 'avv');
+  const fr = tipo => camp(frecceMarkup([{ tipo, da: [-1.9, 0], a: [1.9, 0] }]), '-2.4 -0.9 4.8 1.8', 'lungo');
+  const tipi = new Set(s.fasi.flatMap(f => f.frecce.map(x => x.tipo)));
+  return `<ul class="legenda"><li class="largo"><h2>Legenda</h2></li>
+    ${ruoli.map(([r, n]) => `<li>${camp(ped(r, 'noi'))}<span>${esc(n)}</span></li>`).join('')}
+    ${avv ? `<li>${camp(ped('A1', 'avv'))}<span>Avversari</span></li>` : ''}
+    ${s.pedine.some(p => p.id === 'palla') ? `<li>${camp(ped('palla', 'palla'))}<span>Palla</span></li>` : ''}
+    ${['movimento', 'passaggio', 'tiro'].filter(t => tipi.has(t)).map(t => `<li class="largo">${fr(t)}<span>${{ movimento: 'Movimento senza palla', passaggio: 'Passaggio', tiro: 'Tiro in porta' }[t]}</span></li>`).join('')}
+  </ul>`;
+}
 
 // ───────────────────────── vista: elenco ─────────────────────────
 function vistaLista() {
   const conta = id => st.schemi.filter(s => s.categoria === id).length;
-  const chip = (id, nome, n) => `<button class="chip${st.filtro === id ? ' on' : ''}" data-filtro="${id}">${esc(nome)} <span>${n}</span></button>`;
+  if (st.filtro !== 'tutte' && !conta(st.filtro)) st.filtro = 'tutte';
+  const chip = (id, nome, n) => `<button class="chip${st.filtro === id ? ' on' : ''}" data-filtro="${id}" aria-pressed="${st.filtro === id}">${esc(nome)} <span>${n}</span></button>`;
+  const catUsate = CATEGORIE.filter(c => conta(c.id));
   app.innerHTML = `<section class="lista">
     <div class="lista-testa">
-      <div><h1>Schemi</h1><p class="tenue">${st.schemi.length === 1 ? '1 schema' : st.schemi.length + ' schemi'}</p></div>
+      <div><h1>Schemi</h1><p class="tenue">${st.schemi.length === 1 ? '1 schema' : st.schemi.length + ' schemi'}${catUsate.length > 1 ? ` in ${catUsate.length} categorie` : ''}</p></div>
       ${st.editor ? `<div class="azioni"><button class="btn" data-a="pubblica">Pubblica sul sito</button><a class="btn primario" href="#/nuovo">+ Nuovo schema</a></div>` : ''}
     </div>
-    ${st.schemi.length ? `<div class="filtri">${chip('tutte', 'Tutti', st.schemi.length)}${CATEGORIE.map(c => chip(c.id, c.nome, conta(c.id))).join('')}</div>
-    <input class="cerca" type="search" placeholder="Cerca uno schema…" value="${esc(st.cerca)}" aria-label="Cerca">` : ''}
+    ${st.schemi.length ? `<div class="filtri-riga">${catUsate.length > 1 ? `<div class="filtri">${chip('tutte', 'Tutti', st.schemi.length)}${catUsate.map(c => chip(c.id, c.nome, conta(c.id))).join('')}</div>` : ''}
+    ${st.schemi.length > 4 ? `<input class="cerca" type="search" placeholder="Cerca uno schema…" value="${esc(st.cerca)}" aria-label="Cerca uno schema">` : ''}</div>` : ''}
     <div class="gruppi"></div>
   </section>`;
   const gruppi = $('.gruppi', app);
+  const scheda = (s, conCat) => `
+        <a class="scheda" href="#/s/${encodeURIComponent(s.id)}">
+          ${anteprimaSVG(s)}
+          <div class="scheda-testo"><strong>${esc(s.titolo)}</strong><span>${conCat ? esc(nomeCat(s.categoria)) + ' · ' : ''}${s.fasi.length} ${s.fasi.length === 1 ? 'fase' : 'fasi'} · ${s.campo === 'meta' ? 'metà campo' : 'campo intero'}</span></div>
+        </a>`;
   const disegna = () => {
     if (!st.schemi.length) {
       gruppi.innerHTML = st.editor
@@ -332,20 +398,20 @@ function vistaLista() {
     }
     const q = st.cerca.trim().toLowerCase();
     const vis = st.schemi.filter(s => (st.filtro === 'tutte' || s.categoria === st.filtro) && (!q || `${s.titolo} ${s.descrizione}`.toLowerCase().includes(q)));
-    if (!vis.length) { gruppi.innerHTML = `<p class="tenue vuoto-piccolo">Nessuno schema trovato.</p>`; return; }
+    if (!vis.length) { gruppi.innerHTML = `<div class="vuoto-piccolo"><p class="tenue">Nessuno schema corrisponde alla ricerca.</p><button class="btn" data-a="azzera">Azzera filtri</button></div>`; return; }
+    const ord = (a, b) => a.titolo.localeCompare(b.titolo, 'it');
+    // pochi schemi: una griglia sola con la categoria sulla scheda; tanti: raggruppati per categoria
+    if (vis.length <= 6 || st.filtro !== 'tutte') { gruppi.innerHTML = `<div class="griglia">${[...vis].sort(ord).map(s => scheda(s, st.filtro === 'tutte')).join('')}</div>`; return; }
     gruppi.innerHTML = CATEGORIE.map(c => {
-      const lista = vis.filter(s => s.categoria === c.id).sort((a, b) => a.titolo.localeCompare(b.titolo, 'it'));
+      const lista = vis.filter(s => s.categoria === c.id).sort(ord);
       if (!lista.length) return '';
-      return `<section class="gruppo"><h2>${esc(c.nome)}</h2><div class="griglia">${lista.map(s => `
-        <a class="scheda" href="#/s/${encodeURIComponent(s.id)}">
-          <div class="mini-host">${anteprimaSVG(s)}</div>
-          <div class="scheda-testo"><strong>${esc(s.titolo)}</strong><span>${s.fasi.length} ${s.fasi.length === 1 ? 'fase' : 'fasi'} · ${s.campo === 'meta' ? 'metà campo' : 'campo intero'}</span></div>
-        </a>`).join('')}</div></section>`;
+      return `<section class="gruppo"><h2>${esc(c.nome)} <span>${lista.length}</span></h2><div class="griglia">${lista.map(s => scheda(s, false)).join('')}</div></section>`;
     }).join('');
   };
   disegna();
   $$('[data-filtro]', app).forEach(b => b.addEventListener('click', () => { st.filtro = b.dataset.filtro; vistaLista(); }));
   $('.cerca', app)?.addEventListener('input', e => { st.cerca = e.target.value; disegna(); });
+  gruppi.addEventListener('click', e => { if (e.target.closest('[data-a=azzera]')) { st.filtro = 'tutte'; st.cerca = ''; vistaLista(); } });
   $('[data-a=pubblica]', app)?.addEventListener('click', pubblica);
 }
 
@@ -363,35 +429,85 @@ function vistaSchema(id) {
   const s = st.schemi.find(x => x.id === id);
   if (!s) { app.innerHTML = `<div class="vuoto"><h2>Schema non trovato</h2><p>Forse è stato rinominato o eliminato.</p><a class="btn primario" href="#/">Torna agli schemi</a></div>`; return; }
   document.title = `${s.titolo} · ${SQ.nome}`;
+  const n = s.fasi.length, due = k => String(k).padStart(2, '0');
   app.innerHTML = `<section class="dettaglio">
-    <div class="barra"><a class="btn ghost" href="#/">← Schemi</a><div class="spazio"></div>
-      <button class="btn ghost" data-a="condividi">Condividi</button>
-      ${st.editor ? `<a class="btn primario" href="#/m/${encodeURIComponent(s.id)}">Modifica</a>` : ''}</div>
-    <header class="det-testa"><span class="badge">${esc(nomeCat(s.categoria))}</span><h1>${esc(s.titolo)}</h1>
-      ${s.descrizione ? `<p class="desc">${esc(s.descrizione).replace(/\n/g, '<br>')}</p>` : ''}</header>
-    <div class="campo-host"></div>
-    ${CONTROLLI}
-    <div class="fase-info"><span class="fase-n"></span><p class="fase-nota"></p></div>
-    ${LEGENDA}
+    <div class="barra"><a class="btn ghost" href="#/">${ICO.indietroLista}Schemi</a><div class="spazio"></div>
+      <button class="btn ghost solo-normale" data-a="condividi">${ICO.condividi}Condividi</button>
+      ${st.editor ? `<a class="btn primario solo-normale" href="#/m/${encodeURIComponent(s.id)}">Modifica</a>` : ''}</div>
+    <div class="palco${n > 1 ? ' con-fasi' : ''}">
+      <header class="palco-testa"><div><h1>${esc(s.titolo)}</h1><span class="categoria">${esc(nomeCat(s.categoria))} · ${s.campo === 'meta' ? 'metà campo' : 'campo intero'}</span></div>
+        <button class="btn solo-proiezione" data-a="esci-proiezione">${ICO.chiudi}Esci</button>
+        <div class="tabellone" aria-hidden="true"><small>Fase</small><span class="tb-n">01</span><span class="sep-t">/</span><span>${due(n)}</span></div></header>
+      <div class="campo-host"></div>
+      <div class="fase-info" aria-live="polite"><span class="fase-n"></span><p class="fase-nota"></p></div>
+      <div class="controlli-palco">${controlliMarkup(true)}</div>
+    </div>
+    <aside class="lato${n > 1 ? ' con-fasi' : ''}">
+      ${s.descrizione ? `<p class="desc">${esc(s.descrizione).replace(/\n/g, '<br>')}</p>` : ''}
+      ${n > 1 ? `<div class="elenco-fasi"><h2>Fasi</h2>${s.fasi.map((f, k) => `<button class="fase-voce" data-fase="${k}"><b>${k + 1}</b><span>${esc(f.nota) || 'Fase ' + (k + 1)}</span></button>`).join('')}</div>` : ''}
+      ${legendaMarkup(s)}
+      <p class="scorciatoie">Tastiera: <kbd>Spazio</kbd> play · <kbd>←</kbd> <kbd>→</kbd> fasi · <kbd>F</kbd> proietta</p>
+    </aside>
   </section>`;
-  const campo = new Campo($('.campo-host', app)); campo.imposta(s);
+  const campo = new Campo($('.campo-host', app), { etichetta: `Campo: ${s.titolo}` }); campo.imposta(s);
+  // la colonna del palco prende la larghezza reale del campo: titolo, tabellone e comandi ne seguono i bordi
+  const det = $('.dettaglio', app), host = $('.campo-host', app);
+  const adatta = () => {
+    det.style.removeProperty('--palco-w');
+    if (innerWidth <= 900) return;
+    const [, , w, h] = BOX[s.campo], larg = host.getBoundingClientRect().height * w / h;
+    det.style.setProperty('--palco-w', Math.round(larg) + 'px');
+  };
+  const ro = new ResizeObserver(adatta); ro.observe(det); adatta();
   let agg = null;
+  const voci = $$('.fase-voce', app);
   const player = creaPlayer(campo, () => s, (i, c) => {
     agg?.(i, c);
-    $('.fase-n', app).textContent = `Fase ${i + 1} di ${s.fasi.length}`;
-    const nota = $('.fase-nota', app); nota.textContent = s.fasi[i].nota || ''; nota.hidden = !s.fasi[i].nota;
+    $('.fase-n', app).textContent = `Fase ${i + 1} di ${n}`;
+    $('.tb-n', app).textContent = due(i + 1);
+    const nota = $('.fase-nota', app), t = s.fasi[i].nota;
+    nota.textContent = t || (n > 1 ? 'Nessuna nota per questa fase.' : 'Schema a una sola fase: guarda le posizioni e le frecce.');
+    nota.classList.toggle('vuota', !t);
+    voci.forEach((v, k) => { v.classList.toggle('att', k === i); if (k === i) v.setAttribute('aria-current', 'step'); else v.removeAttribute('aria-current'); });
   });
   agg = montaControlli(app, player, () => s);
   player.vai(0);
+  voci.forEach(v => v.addEventListener('click', () => player.vai(+v.dataset.fase)));
+
+  // proiezione: campo e nota a tutto schermo per la palestra
+  const proietta = async on => {
+    document.body.classList.toggle('proiezione', on);
+    $('[data-p=proietta]', app)?.classList.toggle('on', on);
+    try {
+      if (on && !document.fullscreenElement) await document.documentElement.requestFullscreen?.();
+      if (!on && document.fullscreenElement) await document.exitFullscreen();
+    } catch { /* schermo intero non disponibile: resta la vista a pagina piena */ }
+    campo._rs();
+  };
+  const fsCambio = () => { if (!document.fullscreenElement && document.body.classList.contains('proiezione')) proietta(false); };
+  document.addEventListener('fullscreenchange', fsCambio);
+  $('[data-p=proietta]', app).addEventListener('click', () => proietta(!document.body.classList.contains('proiezione')));
+  $('[data-a=esci-proiezione]', app).addEventListener('click', () => proietta(false));
+  const tastiExtra = e => {
+    if (e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'f' || e.key === 'F') proietta(!document.body.classList.contains('proiezione'));
+    else if (e.key === 'Escape' && document.body.classList.contains('proiezione')) proietta(false);
+  };
+  document.addEventListener('keydown', tastiExtra);
+
   $('[data-a=condividi]', app).addEventListener('click', async () => {
     const url = location.href;
     try {
       if (navigator.share) await navigator.share({ title: s.titolo, text: `Schema: ${s.titolo}`, url });
-      else { await navigator.clipboard.writeText(url); toast('Link copiato'); }
+      else { await navigator.clipboard.writeText(url); toast('Link copiato: incollalo nel gruppo della squadra'); }
     } catch { /* condivisione annullata */ }
   });
   const viaTasti = tastiPlayer(player);
-  pulisci = () => { player.distruggi(); campo.distruggi(); viaTasti(); };
+  pulisci = () => {
+    player.distruggi(); campo.distruggi(); viaTasti(); ro.disconnect();
+    document.removeEventListener('keydown', tastiExtra); document.removeEventListener('fullscreenchange', fsCambio);
+    if (document.body.classList.contains('proiezione')) { document.body.classList.remove('proiezione'); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
+  };
 }
 
 // ───────────────────────── vista: editor ─────────────────────────
@@ -402,33 +518,32 @@ function vistaEditor(id) {
   const d = orig ? clone(orig) : nuovoSchema();
   let esiste = !!orig;
   const storico = [];
-  st.dirty = !orig;
+  st.dirty = false; // un modulo nuovo e intatto non chiede conferma all'uscita
   document.title = `${orig ? 'Modifica' : 'Nuovo schema'} · ${SQ.nome}`;
 
   app.innerHTML = `<section class="editor">
     <div class="barra">
       <a class="btn ghost" data-a="esci" href="${esiste ? '#/s/' + encodeURIComponent(d.id) : '#/'}">← Esci</a>
       <span class="stato-salv"></span><div class="spazio"></div>
-      <button class="btn ghost" data-a="annulla" title="Annulla l'ultima modifica (⌘Z)">↶ Annulla</button>
-      <button class="btn ghost pericolo" data-a="elimina"${esiste ? '' : ' hidden'}>Elimina</button>
+      <button class="btn ghost" data-a="annulla" title="Annulla l'ultima modifica (⌘Z)">Annulla</button>
       <button class="btn primario" data-a="salva" title="Salva (⌘S)">Salva</button>
     </div>
     <div class="ed-griglia">
       <div class="ed-main">
         <div class="strumenti" role="toolbar" aria-label="Strumenti">
-          ${STRUMENTI.map(([k, n, t, h]) => `<button class="strum" data-strum="${k}" title="${h} (${t})"><i class="ic-${k}"></i>${n}</button>`).join('')}
+          ${STRUMENTI.map(([k, n, t, h]) => `<button class="strum" data-strum="${k}" title="${h} (${t})" aria-keyshortcuts="${t}">${ICO_STRUM[k]}${n}<kbd>${t}</kbd></button>`).join('')}
           <span class="sep"></span>
           <button class="btn piccolo" data-a="auto" title="Disegna da sola le frecce dei movimenti verso la fase successiva">Frecce automatiche</button>
           <button class="btn piccolo ghost" data-a="pulisci-frecce">Togli frecce</button>
         </div>
         <div class="campo-host"></div>
-        ${CONTROLLI}
+        ${controlliMarkup()}
         <div class="fasi-box">
           <div class="fasi-testa"><strong class="fase-n"></strong>
             <div class="fasi-azioni">
               <button class="btn piccolo primario" data-a="nuova-fase" title="Copia questa fase come punto di partenza della successiva">+ Nuova fase</button>
-              <button class="btn piccolo ghost" data-a="fase-sx" title="Sposta la fase prima">◀</button>
-              <button class="btn piccolo ghost" data-a="fase-dx" title="Sposta la fase dopo">▶</button>
+              <button class="btn piccolo ghost" data-a="fase-sx" title="Scambia questa fase con la precedente">Sposta prima</button>
+              <button class="btn piccolo ghost" data-a="fase-dx" title="Scambia questa fase con la successiva">Sposta dopo</button>
               <button class="btn piccolo ghost pericolo" data-a="elimina-fase">Elimina fase</button>
             </div></div>
           <textarea class="nota" rows="2" placeholder="Cosa succede in questa fase? (es. «PV fa blocco sul primo palo, AS taglia sul secondo»)"></textarea>
@@ -446,12 +561,13 @@ function vistaEditor(id) {
           <li>Torna alla fase precedente e premi <b>Frecce automatiche</b>, oppure disegna le frecce a mano trascinando sul campo.</li>
           <li>Prova con ▶, poi <b>Salva</b>. Dall'elenco, <b>Pubblica sul sito</b> per mandarlo ai giocatori.</li>
         </ol><p>Scorciatoie: S M P T G per gli strumenti, spazio play, ⌘Z annulla, ⌘S salva.</p></details>
+        <div class="zona-pericolo"${esiste ? '' : ' hidden'}><button class="btn piccolo pericolo" data-a="elimina">Elimina schema</button></div>
       </aside>
     </div>
   </section>`;
 
   const statoSalv = $('.stato-salv', app);
-  const segna = (v = true) => { st.dirty = v; statoSalv.textContent = v ? '● Modifiche non salvate' : '✓ Salvato'; statoSalv.classList.toggle('sporco', v); };
+  const segna = (v = true) => { st.dirty = v; statoSalv.textContent = v ? 'Modifiche non salvate' : 'Salvato'; statoSalv.classList.toggle('sporco', v); };
   const memo = () => { storico.push(JSON.stringify(d)); if (storico.length > 150) storico.shift(); };
 
   const campo = new Campo($('.campo-host', app), {
@@ -586,9 +702,9 @@ function vistaEditor(id) {
       st.schemi = nuovi; segna(false);
       if (!esiste) {
         esiste = true; history.replaceState(null, '', '#/m/' + encodeURIComponent(d.id)); hashPrec = location.hash;
-        $('[data-a=esci]', app).setAttribute('href', '#/s/' + encodeURIComponent(d.id)); $('[data-a=elimina]', app).hidden = false;
+        $('[data-a=esci]', app).setAttribute('href', '#/s/' + encodeURIComponent(d.id)); $('.zona-pericolo', app).hidden = false;
       }
-      toast('Schema salvato ✓  Ricorda di pubblicarlo dall\'elenco');
+      toast('Schema salvato. Per mandarlo ai giocatori: «Pubblica sul sito» dall\'elenco');
     } catch (err) { toast('Salvataggio non riuscito: ' + err.message, 'errore'); }
     finally { b.disabled = false; }
   }
@@ -612,7 +728,7 @@ function vistaEditor(id) {
   addEventListener('beforeunload', primaDiUscire);
 
   disegnaPedine(); impostaCampo(d.campo); scegliStrumento(st.strumento === 'gomma' ? 'sposta' : st.strumento);
-  campo.imposta(d); player.vai(0); segna(st.dirty);
+  campo.imposta(d); player.vai(0); segna(false);
   if (!orig) { statoSalv.textContent = 'Nuovo schema'; setTimeout(() => $('[name=titolo]', app).focus(), 50); }
   pulisci = () => { player.distruggi(); campo.distruggi(); viaTasti(); app.removeEventListener('click', clic); document.removeEventListener('keydown', tasti); removeEventListener('beforeunload', primaDiUscire); };
 }
@@ -651,7 +767,8 @@ async function avvio() {
     const j = await r.json();
     st.schemi = (Array.isArray(j.schemi) ? j.schemi : []).map(normalizza);
   } catch {
-    app.innerHTML = `<div class="vuoto"><h2>Impossibile caricare gli schemi</h2><p>Controlla la connessione e ricarica la pagina.</p></div>`;
+    app.innerHTML = `<div class="vuoto"><h2>Impossibile caricare gli schemi</h2><p>Controlla la connessione a internet, poi riprova.</p><button class="btn primario" data-a="riprova">Riprova</button></div>`;
+    $('[data-a=riprova]', app).addEventListener('click', () => location.reload());
     return;
   }
   addEventListener('hashchange', route);

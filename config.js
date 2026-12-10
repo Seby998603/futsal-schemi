@@ -7,11 +7,11 @@ window.SQUADRA = {
     bordoGiocatore: "#0f2a44",
     testoGiocatore: "#0f2a44",
     portiere: "#2ea3f2",        // maglia portiere (azzurro)
-    testoPortiere: "#ffffff",
-    avversario: "#d64541",
+    testoPortiere: "#0f2a44",
+    avversario: "#c0392b",
     testoAvversario: "#ffffff",
     palla: "#f7c948",
-    parquet: "#2f7d4e",
-    bordoCampo: "#24603c"
+    parquet: "#d9a066",
+    bordoCampo: "#0f2a44"
   }
 };

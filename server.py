@@ -25,7 +25,7 @@ STATICI = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", 
            "/icona.png": "icona.png", "/manifest.webmanifest": "manifest.webmanifest"}
 TIPI = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
         ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
-        ".webmanifest": "application/manifest+json"}
+        ".webmanifest": "application/manifest+json", ".woff2": "font/woff2"}
 
 
 def valida(dati):
@@ -61,6 +61,8 @@ class Gestore(SimpleHTTPRequestHandler):
         if percorso == "/api/stato":
             return self.risposta(200, {"editor": True})
         nome = STATICI.get(percorso)
+        if not nome and percorso.startswith("/fonts/") and percorso.endswith(".woff2") and "/" not in percorso[7:] and ".." not in percorso:
+            nome = percorso[1:]
         if not nome or not (ROOT / nome).is_file():
             return self.risposta(404, {"errore": "non trovato"})
         dati = (ROOT / nome).read_bytes()

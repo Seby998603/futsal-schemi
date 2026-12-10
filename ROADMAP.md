@@ -5,11 +5,11 @@ Ogni milestone si chiude con prova nel browser (Mac e telefono) e pubblicazione 
 ## M0 — Prima versione ✅ (10/12/2026)
 Editor locale, schemi a fasi animate con frecce, ruoli + avversari, metà/intero campo, 5 categorie, sito pubblico in sola lettura.
 
-## M1 — Identità grafica (con impeccable) ⏳ in corso
-- [ ] 1. Installare impeccable e analizzare l'app attuale con i suoi strumenti di revisione
-- [ ] 2. Proporre 2-3 direzioni visive (bianco/azzurro) e scegliere
-- [ ] 3. Applicare la direzione a elenco, scheda schema, editor e campo
-- [ ] 4. Rifinire: telefono, chiaro/scuro, accessibilità, animazioni
+## M1 — Identità grafica (con impeccable) ✅ (10/12/2026)
+- [x] 1. Installare impeccable e analizzare l'app attuale con i suoi strumenti di revisione
+- [x] 2. Proporre 2-3 direzioni visive (bianco/azzurro) e scegliere → scelta "Palazzetto"
+- [x] 3. Applicare la direzione a elenco, scheda schema, editor e campo
+- [x] 4. Rifinire: telefono, chiaro/scuro, accessibilità, animazioni (+ modalità Proietta)
 
 ## M2 — Editor più potente
 - [ ] 1. Frecce curve
