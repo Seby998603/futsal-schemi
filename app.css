@@ -455,3 +455,13 @@ dialog.finestra::backdrop { background: rgba(7, 13, 20, .55); }
   .stampa figcaption b { font: 700 14pt/1 var(--f-titolo); }
   .stampa .legenda { margin-top: 6mm; grid-template-columns: repeat(4, minmax(0, 1fr)); break-inside: avoid; }
 }
+
+/* ── blocco a T ── */
+.segno.blocco .fodero, .segno.blocco .tratto { fill: none; stroke-linecap: round; }
+.segno.blocco .fodero { stroke: #ffffff; stroke-width: .46; }
+.segno.blocco .tratto { stroke: var(--navy); stroke-width: .22; }
+.segno.blocco .hit { fill: none; stroke: transparent; stroke-width: 1; }
+.maniglia-rot { display: none; fill: #ffffff; stroke: var(--navy); stroke-width: .1; }
+.campo.editabile[data-strumento="sposta"] .maniglia-rot { display: inline; cursor: grab; }
+.campo.editabile[data-strumento="blocco"] .segno.blocco { pointer-events: all; cursor: pointer; }
+.campo.editabile[data-strumento="gomma"] .segno.blocco:hover .tratto { stroke: var(--pericolo); }

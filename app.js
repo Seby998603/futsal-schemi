@@ -19,6 +19,7 @@ const STRUMENTI = [
   ['movimento', 'Movimento', 'M', 'Freccia tratteggiata: corsa senza palla'],
   ['passaggio', 'Passaggio', 'P', 'Freccia gialla: passaggio'],
   ['tiro', 'Tiro', 'T', 'Freccia bianca a doppia punta: tiro in porta'],
+  ['blocco', 'Blocco', 'B', 'Clicca per mettere un blocco a T, trascina per orientarlo; con Sposta lo giri dal pallino'],
   ['zona', 'Zona', 'Z', 'Trascina sul campo per evidenziare una zona'],
   ['testo', 'Etichetta', 'E', 'Clicca sul campo per scrivere un\'etichetta'],
   ['gomma', 'Gomma', 'G', 'Clicca una freccia, una zona o un\'etichetta per cancellarla'],
@@ -53,6 +54,7 @@ const ICO_STRUM = {
   movimento: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h13" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2" fill="none"/><path d="M14 1.5 21 6l-7 4.5z" fill="currentColor"/></svg>',
   passaggio: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h13" stroke="#0f2a44" stroke-width="4.5" fill="none"/><path d="M1 6h13" stroke="#f7c948" stroke-width="2.5" fill="none"/><path d="M13.5 1.5 21 6l-7.5 4.5z" fill="#f7c948" stroke="#0f2a44" stroke-width="1.2"/></svg>',
   tiro: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h11" stroke="#0f2a44" stroke-width="5" fill="none"/><path d="M1 6h11" stroke="#fff" stroke-width="2.6" fill="none"/><path d="M10 1.5 16 6l-6 4.5zM14 1.5 20.5 6 14 10.5z" fill="#fff" stroke="#0f2a44" stroke-width="1.1"/></svg>',
+  blocco: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M3 6h12M15 1v10" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>',
   zona: '<svg viewBox="0 0 22 12" aria-hidden="true"><rect x="3" y="1" width="16" height="10" rx="2.5" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.6 1.6"/></svg>',
   testo: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M5 2h12M11 2v9" stroke="currentColor" stroke-width="2.2" fill="none"/></svg>',
   gomma: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M6 10.5 2.5 7 9 .5 15.5 7l-3.5 3.5zM12 10.5h8" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/></svg>',
@@ -135,7 +137,7 @@ function normalizza(s) {
     pos: f.pos && typeof f.pos === 'object' ? f.pos : {},
     frecce: (Array.isArray(f.frecce) ? f.frecce : []).filter(x => TIPI_FRECCIA.includes(x.tipo) && Array.isArray(x.da) && Array.isArray(x.a))
       .map(x => Array.isArray(x.c) ? x : (({ c, ...r }) => r)(x)),
-    segni: (Array.isArray(f.segni) ? f.segni : []).filter(g => g && ((g.tipo === 'zona' && [g.x, g.y, g.w, g.h].every(Number.isFinite)) || (g.tipo === 'testo' && Array.isArray(g.p) && g.t))),
+    segni: (Array.isArray(f.segni) ? f.segni : []).filter(g => g && ((g.tipo === 'zona' && [g.x, g.y, g.w, g.h].every(Number.isFinite)) || (g.tipo === 'testo' && Array.isArray(g.p) && g.t) || (g.tipo === 'blocco' && Array.isArray(g.p) && Number.isFinite(g.a)))),
     ...(ORDINE.includes(f.palla) && f.palla !== 'palla' ? { palla: f.palla } : {}),
   }));
   return { id: String(s.id || uid()), titolo: String(s.titolo || 'Senza titolo'), categoria: CATEGORIE.some(c => c.id === s.categoria) ? s.categoria : 'inattive',
@@ -211,12 +213,17 @@ function frecceMarkup(frecce = [], hit = false, pos = null, k = 1) {
   }).join('');
 }
 const rettangolo = (p, q) => ({ tipo: 'zona', x: r1(Math.min(p[0], q[0])), y: r1(Math.min(p[1], q[1])), w: r1(Math.abs(p[0] - q[0])), h: r1(Math.abs(p[1] - q[1])) });
-function segniMarkup(segni = [], vert = false) {
+const D_BLOCCO = 'M-1.5 0H0M0 -.85V.85';
+const ASTA = 1.5;
+function segniMarkup(segni = [], vert = false, hit = false) {
   const rot = vert ? ' transform="rotate(90)"' : '';
   return segni.map((g, i) => g.tipo === 'zona'
     ? `<rect class="segno zona" data-s="${i}" x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx=".7"/>`
-    : `<g class="segno testo" data-s="${i}" transform="translate(${g.p[0]} ${g.p[1]})"><text${rot}>${esc(String(g.t).toUpperCase())}</text></g>`).join('');
+    : g.tipo === 'blocco'
+      ? `<g class="segno blocco" data-s="${i}" transform="translate(${g.p[0]} ${g.p[1]}) rotate(${g.a})"><path class="fodero" d="${D_BLOCCO}"/><path class="tratto" d="${D_BLOCCO}"/>${hit ? `<path class="hit" d="${D_BLOCCO}"/><circle class="maniglia-rot" data-s="${i}" cx="${-ASTA}" cy="0" r=".34"><title>Trascina per girare il blocco</title></circle>` : ''}</g>`
+      : `<g class="segno testo" data-s="${i}" transform="translate(${g.p[0]} ${g.p[1]})"><text${rot}>${esc(String(g.t).toUpperCase())}</text></g>`).join('');
 }
+const angolo = (da, a) => Math.round(Math.atan2(a[1] - da[1], a[0] - da[0]) * 180 / Math.PI / 5) * 5;
 let nClip = 0;
 function campoStatico(s, i = 0, { k = 1, cls = 'mini', nomi = null } = {}) {
   const f = s.fasi[i], [x, y, w, h] = BOX[s.campo], id = 'clip' + (++nClip);
@@ -252,7 +259,7 @@ class Campo {
   }
   mostra(pos, frecce, fv = true, segni = []) {
     this.pos = pos; this.frecce = frecce; this.segni = segni;
-    this.gS.innerHTML = segniMarkup(segni, this.vert);
+    this.gS.innerHTML = segniMarkup(segni, this.vert, this.edit);
     this.gP.innerHTML = pedineMarkup(this.s, pos, this.vert, this.k, this.opz.nomi?.());
     this.nodi.clear(); $$('.pedina', this.gP).forEach(n => this.nodi.set(n.dataset.id, n));
     this.gF.innerHTML = frecceMarkup(frecce, this.edit, pos, this.k);
@@ -292,7 +299,7 @@ class Campo {
     svg.addEventListener('pointerdown', e => {
       if (e.button > 0 || o.bloccato?.()) return;
       const t = st.strumento, p = this.punto(e);
-      const nodo = e.target.closest('.pedina'), fr = e.target.closest('.freccia'), sg = e.target.closest('.segno'), man = e.target.closest('.maniglia');
+      const nodo = e.target.closest('.pedina'), fr = e.target.closest('.freccia'), sg = e.target.closest('.segno'), man = e.target.closest('.maniglia'), rotB = e.target.closest('.maniglia-rot');
       if (t === 'gomma') { if (fr) o.cancellaFreccia(+fr.dataset.i); else if (sg) o.cancellaSegno(+sg.dataset.s); return; }
       if (t === 'sposta') {
         if (nodo) {
@@ -301,6 +308,8 @@ class Campo {
           o.inizioModifica(); nodo.classList.add('presa');
         } else if (man) {
           this.curva = { i: +man.dataset.i, mosso: false }; o.inizioModifica();
+        } else if (rotB) {
+          this.gira = { i: +rotB.dataset.s, mosso: false }; o.inizioModifica();
         } else if (sg) {
           const i = +sg.dataset.s, g = this.segni[i], o0 = g.tipo === 'zona' ? [g.x, g.y] : g.p;
           this.dragS = { i, off: [o0[0] - p[0], o0[1] - p[1]], mosso: false }; o.inizioModifica();
@@ -308,6 +317,10 @@ class Campo {
       } else if (t === 'testo') {
         if (sg?.classList.contains('testo')) o.modificaEtichetta(+sg.dataset.s); else o.nuovaEtichetta(limita(p, this.s.campo));
         return;
+      } else if (t === 'blocco') {
+        if (sg?.classList.contains('blocco')) { o.giraBlocco(+sg.dataset.s, 45); return; }
+        const q = limita(p, this.s.campo); this.blocco = { tipo: 'blocco', p: q, a: 0 };
+        this.gT.innerHTML = segniMarkup([this.blocco]);
       } else if (t === 'zona') {
         const q = limita(p, this.s.campo); this.zona = { da: q, a: q };
       } else {
@@ -334,7 +347,13 @@ class Campo {
       } else if (this.dragS) {
         const g = this.segni[this.dragS.i], p = this.punto(e), q = [r1(p[0] + this.dragS.off[0]), r1(p[1] + this.dragS.off[1])];
         if (g.tipo === 'zona') { g.x = q[0]; g.y = q[1]; } else g.p = limita(q, this.s.campo);
-        this.dragS.mosso = true; this.gS.innerHTML = segniMarkup(this.segni, this.vert);
+        this.dragS.mosso = true; this.gS.innerHTML = segniMarkup(this.segni, this.vert, true);
+      } else if (this.gira) {
+        const g = this.segni[this.gira.i], m = this.punto(e);
+        if (dist(m, g.p) > 0.3) { g.a = angolo(m, g.p); this.gira.mosso = true; this.gS.innerHTML = segniMarkup(this.segni, this.vert, true); }
+      } else if (this.blocco) {
+        const m = this.punto(e);
+        if (dist(m, this.blocco.p) > 0.5) { this.blocco.a = angolo(this.blocco.p, m); this.gT.innerHTML = segniMarkup([this.blocco]); }
       } else if (this.zona) {
         this.zona.a = limita(this.punto(e), this.s.campo);
         this.gT.innerHTML = segniMarkup([rettangolo(this.zona.da, this.zona.a)]);
@@ -347,6 +366,8 @@ class Campo {
       if (this.drag) { const { id, mosso } = this.drag; this.nodi.get(id)?.classList.remove('presa'); this.drag = null; o.fineModifica(mosso, id); }
       else if (this.curva) { const { mosso } = this.curva; this.curva = null; o.fineModifica(mosso); }
       else if (this.dragS) { const { mosso } = this.dragS; this.dragS = null; o.fineModifica(mosso); }
+      else if (this.gira) { const { mosso } = this.gira; this.gira = null; o.fineModifica(mosso); }
+      else if (this.blocco) { const b = this.blocco; this.blocco = null; this.gT.innerHTML = ''; o.aggiungiSegno(b, true); }
       else if (this.zona) {
         const z = rettangolo(this.zona.da, this.zona.a); this.zona = null; this.gT.innerHTML = '';
         if (z.w > 1 && z.h > 1) o.aggiungiSegno(z);
@@ -503,6 +524,7 @@ function legendaMarkup(s) {
     ${avv ? `<li>${camp(ped('A1', 'avv'))}<span>Avversari</span></li>` : ''}
     ${s.pedine.some(p => p.id === 'palla') ? `<li>${camp(ped('palla', 'palla'))}<span>Palla</span></li>` : ''}
     ${['movimento', 'passaggio', 'tiro'].filter(t => tipi.has(t)).map(t => `<li class="largo">${fr(t)}<span>${{ movimento: 'Movimento senza palla', passaggio: 'Passaggio', tiro: 'Tiro in porta' }[t]}</span></li>`).join('')}
+    ${s.fasi.some(f => f.segni?.some(g => g.tipo === 'blocco')) ? `<li class="largo">${camp(segniMarkup([{ tipo: 'blocco', p: [0.75, 0], a: 0 }]), '-2.4 -0.9 4.8 1.8', 'lungo')}<span>Blocco</span></li>` : ''}
   </ul>`;
 }
 
@@ -798,10 +820,11 @@ function vistaEditor(id, copia = false) {
           <li>Premi <b>+ Nuova fase</b>: la fase viene copiata, sposta le pedine dove arrivano.</li>
           <li>Torna alla fase precedente e premi <b>Frecce automatiche</b>, oppure disegna le frecce a mano trascinando sul campo.</li>
           <li>Con <b>Sposta</b>, trascina il pallino a metà di una freccia per curvarla (doppio clic la raddrizza).</li>
+          <li><b>Blocco</b> mette una T: trascina per orientarla, clicca una T per girarla di 45°; con <b>Sposta</b> la giri dal pallino in fondo all'asta.</li>
           <li>Lascia la palla su una pedina per attaccarla: la segue negli spostamenti e nell'animazione.</li>
           <li><b>Zona</b> evidenzia un'area, <b>Etichetta</b> scrive sul campo; si copiano nella fase nuova.</li>
           <li>Prova con ▶, poi <b>Salva</b>. Dall'elenco, <b>Pubblica sul sito</b> per mandarlo ai giocatori.</li>
-        </ol><p>Scorciatoie: S M P T Z E G per gli strumenti, spazio play, ⌘Z annulla, ⌘S salva.</p></details>
+        </ol><p>Scorciatoie: S M P T B Z E G per gli strumenti, spazio play, ⌘Z annulla, ⌘S salva.</p></details>
         <div class="zona-pericolo"${esiste ? '' : ' hidden'}><a class="btn piccolo ghost" data-a="duplica" href="#/copia/${encodeURIComponent(d.id)}" title="Crea una copia dell'ultima versione salvata">Duplica schema</a><button class="btn piccolo pericolo" data-a="elimina">Elimina schema</button></div>
       </aside>
     </div>
@@ -825,7 +848,8 @@ function vistaEditor(id, copia = false) {
     aggiungiFreccia: f => { memo(); fase().frecce.push(f); ridisegna(); segna(); },
     cancellaFreccia: i => { memo(); fase().frecce.splice(i, 1); ridisegna(); segna(); },
     raddrizza: i => { const f = fase().frecce[i]; if (!f?.c) return; memo(); delete f.c; ridisegna(); segna(); },
-    aggiungiSegno: g => { memo(); (fase().segni ||= []).push(g); ridisegna(); segna(); scegliStrumento('sposta'); },
+    aggiungiSegno: (g, resta = false) => { memo(); (fase().segni ||= []).push(g); ridisegna(); segna(); if (!resta) scegliStrumento('sposta'); },
+    giraBlocco: (i, gradi) => { const g = fase().segni[i]; if (!g) return; memo(); g.a = ((g.a + gradi) % 360 + 360) % 360; ridisegna(); segna(); },
     cancellaSegno: i => { memo(); fase().segni.splice(i, 1); ridisegna(); segna(); },
     nuovaEtichetta: async p => {
       const t = await chiediTesto(); if (!t) return;
