@@ -1,0 +1,13 @@
+{
+  "name": "Schemi · Futsal Gymnica Scordia",
+  "short_name": "Schemi FGS",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f2a44",
+  "theme_color": "#0f2a44",
+  "icons": [
+    { "src": "icona.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icona.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Schemi · Futsal Gymnica Scordia</title>
+<meta name="description" content="Gli schemi di gioco della Futsal Gymnica Scordia">
+<meta name="theme-color" content="#0f2a44">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Schemi FGS">
+<link rel="icon" href="icona.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icona.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<!-- punte delle frecce, condivise da tutti i campi della pagina -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="mk-movimento" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ffffff"/></marker>
+    <marker id="mk-passaggio" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#f7c948"/></marker>
+    <marker id="mk-tiro" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff7a45"/></marker>
+  </defs>
+</svg>
+<header class="testata">
+  <a href="#/" class="marchio">
+    <span class="stemma" id="stemma"></span>
+    <span class="nome"><strong id="nome-squadra"></strong><small>Schemi di gioco</small></span>
+  </a>
+  <span class="modalita" id="modalita" hidden>Modalità allenatore</span>
+</header>
+<main id="app"><p class="caricamento">Caricamento…</p></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
