@@ -11,11 +11,11 @@ Editor locale, schemi a fasi animate con frecce, ruoli + avversari, metà/intero
 - [x] 3. Applicare la direzione a elenco, scheda schema, editor e campo
 - [x] 4. Rifinire: telefono, chiaro/scuro, accessibilità, animazioni (+ modalità Proietta)
 
-## M2 — Editor più potente
-- [ ] 1. Frecce curve
-- [ ] 2. Palla "attaccata" al giocatore
-- [ ] 3. Duplicare schemi / copiare fasi tra schemi
-- [ ] 4. Etichette e zone evidenziate sul campo
+## M2 — Editor più potente ✅ (10/12/2026)
+- [x] 1. Frecce curve (le pedine seguono la curva nell'animazione)
+- [x] 2. Palla "attaccata" al giocatore
+- [x] 3. Duplicare schemi / copiare fasi tra schemi
+- [x] 4. Etichette e zone evidenziate sul campo
 
 ## M3 — Esperienza giocatori
 - [ ] 1. Funzionamento offline

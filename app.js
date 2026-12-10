@@ -19,9 +19,13 @@ const STRUMENTI = [
   ['movimento', 'Movimento', 'M', 'Freccia tratteggiata: corsa senza palla'],
   ['passaggio', 'Passaggio', 'P', 'Freccia gialla: passaggio'],
   ['tiro', 'Tiro', 'T', 'Freccia bianca a doppia punta: tiro in porta'],
-  ['gomma', 'Gomma', 'G', 'Clicca una freccia per cancellarla'],
+  ['zona', 'Zona', 'Z', 'Trascina sul campo per evidenziare una zona'],
+  ['testo', 'Etichetta', 'E', 'Clicca sul campo per scrivere un\'etichetta'],
+  ['gomma', 'Gomma', 'G', 'Clicca una freccia, una zona o un\'etichetta per cancellarla'],
 ];
 const R_PED = 0.85, R_PALLA = 0.42;
+const OFF_P = 0.62; // palla attaccata: sta ai piedi della pedina, in basso a destra
+const piedi = q => [r1(q[0] + OFF_P), r1(q[1] + OFF_P)];
 const BOX = { meta: [18.8, -1.2, 22.9, 22.4], intero: [-1.7, -1.2, 43.4, 22.4] };
 // posizioni di partenza (metri; campo 40×20, si attacca verso destra)
 const POS0 = {
@@ -49,6 +53,8 @@ const ICO_STRUM = {
   movimento: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h13" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2" fill="none"/><path d="M14 1.5 21 6l-7 4.5z" fill="currentColor"/></svg>',
   passaggio: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h13" stroke="#0f2a44" stroke-width="4.5" fill="none"/><path d="M1 6h13" stroke="#f7c948" stroke-width="2.5" fill="none"/><path d="M13.5 1.5 21 6l-7.5 4.5z" fill="#f7c948" stroke="#0f2a44" stroke-width="1.2"/></svg>',
   tiro: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h11" stroke="#0f2a44" stroke-width="5" fill="none"/><path d="M1 6h11" stroke="#fff" stroke-width="2.6" fill="none"/><path d="M10 1.5 16 6l-6 4.5zM14 1.5 20.5 6 14 10.5z" fill="#fff" stroke="#0f2a44" stroke-width="1.1"/></svg>',
+  zona: '<svg viewBox="0 0 22 12" aria-hidden="true"><rect x="3" y="1" width="16" height="10" rx="2.5" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.6 1.6"/></svg>',
+  testo: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M5 2h12M11 2v9" stroke="currentColor" stroke-width="2.2" fill="none"/></svg>',
   gomma: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M6 10.5 2.5 7 9 .5 15.5 7l-3.5 3.5zM12 10.5h8" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/></svg>',
 };
 const riduciMoto = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -94,6 +100,22 @@ function toast(msg, tipo = '') {
   clearTimeout(toastT); toastT = setTimeout(() => { t.className = ''; }, tipo === 'errore' ? 6000 : 2800);
 }
 
+// finestra modale: i bottoni data-chiudi chiudono senza confermare
+function finestra(html) {
+  const dl = document.createElement('dialog'); dl.className = 'finestra'; dl.innerHTML = html;
+  document.body.append(dl);
+  dl.addEventListener('click', e => { if (e.target.closest('[data-chiudi]')) dl.close(''); });
+  dl.addEventListener('close', () => setTimeout(() => dl.remove()));
+  dl.showModal(); return dl;
+}
+const chiediTesto = (iniz = '') => new Promise(res => {
+  const dl = finestra(`<form method="dialog"><h2>Etichetta sul campo</h2>
+    <label class="campo-form">Testo (max 24 caratteri)<input name="t" maxlength="24" required value="${esc(iniz)}" placeholder="es. Blocco, 2 contro 1, Spazio"></label>
+    <div class="finestra-azioni"><button type="button" class="btn ghost" data-chiudi>Annulla</button><button class="btn primario" value="ok">${iniz ? 'Aggiorna' : 'Aggiungi'}</button></div></form>`);
+  const inp = $('input', dl); inp.select();
+  dl.addEventListener('close', () => res(dl.returnValue === 'ok' ? inp.value.trim() : null));
+});
+
 async function apiPost(path, body) {
   const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Futsal': '1' }, body: JSON.stringify(body || {}) });
   const j = await r.json().catch(() => ({}));
@@ -107,7 +129,10 @@ function normalizza(s) {
   const fasi = (Array.isArray(s.fasi) && s.fasi.length ? s.fasi : [{}]).map(f => ({
     nota: String(f.nota || ''),
     pos: f.pos && typeof f.pos === 'object' ? f.pos : {},
-    frecce: (Array.isArray(f.frecce) ? f.frecce : []).filter(x => TIPI_FRECCIA.includes(x.tipo) && Array.isArray(x.da) && Array.isArray(x.a)),
+    frecce: (Array.isArray(f.frecce) ? f.frecce : []).filter(x => TIPI_FRECCIA.includes(x.tipo) && Array.isArray(x.da) && Array.isArray(x.a))
+      .map(x => Array.isArray(x.c) ? x : (({ c, ...r }) => r)(x)),
+    segni: (Array.isArray(f.segni) ? f.segni : []).filter(g => g && ((g.tipo === 'zona' && [g.x, g.y, g.w, g.h].every(Number.isFinite)) || (g.tipo === 'testo' && Array.isArray(g.p) && g.t))),
+    ...(ORDINE.includes(f.palla) && f.palla !== 'palla' ? { palla: f.palla } : {}),
   }));
   return { id: String(s.id || uid()), titolo: String(s.titolo || 'Senza titolo'), categoria: CATEGORIE.some(c => c.id === s.categoria) ? s.categoria : 'inattive',
     campo: s.campo === 'intero' ? 'intero' : 'meta', descrizione: String(s.descrizione || ''), pedine: ordinaPedine(pedine), fasi, aggiornato: s.aggiornato || '' };
@@ -117,7 +142,7 @@ function nuovoSchema() {
   const campo = 'meta';
   const pedine = [...RUOLI.map(([id]) => ({ id, tipo: 'noi' })), { id: 'palla', tipo: 'palla' }];
   const pos = {}; pedine.forEach(p => { pos[p.id] = [...POS0[campo][p.id]]; });
-  return { id: uid(), titolo: '', categoria: st.filtro !== 'tutte' ? st.filtro : 'inattive', campo, descrizione: '', pedine, fasi: [{ nota: '', pos, frecce: [] }] };
+  return { id: uid(), titolo: '', categoria: st.filtro !== 'tutte' ? st.filtro : 'inattive', campo, descrizione: '', pedine, fasi: [{ nota: '', pos, frecce: [], segni: [] }] };
 }
 
 // ───────────────────────── disegno SVG ─────────────────────────
@@ -143,23 +168,36 @@ function accorcia(f, pos, k = 1) {
   const pedine = Object.entries(pos).filter(([id]) => id !== 'palla').map(([, q]) => q);
   const vicino = p => pedine.find(q => dist(q, p) < R_PED * k * 0.98);
   const lun = dist(da, a);
-  const qa = vicino(a); if (qa && lun > 2.2) a = verso(a, da, Math.max(0, R_PED * k + 0.55 - dist(qa, a)));
-  const qd = vicino(da); if (qd && lun > 2.2) da = verso(da, a, Math.max(0, R_PED * k + 0.05 - dist(qd, da)));
+  const c = f.c ? f.c.map(Number) : null;
+  const qa = vicino(a); if (qa && lun > 2.2) a = verso(a, c || da, Math.max(0, R_PED * k + 0.55 - dist(qa, a)));
+  const qd = vicino(da); if (qd && lun > 2.2) da = verso(da, c || a, Math.max(0, R_PED * k + 0.05 - dist(qd, da)));
   return { ...f, da, a };
 }
-const dFreccia = f => `M${+f.da[0]} ${+f.da[1]}L${+f.a[0]} ${+f.a[1]}`;
+// curva quadratica: c è il punto di controllo; il punto a metà curva è (da + 2c + a) / 4
+const qb = (p, c, q, t) => [0, 1].map(j => (1 - t) * (1 - t) * p[j] + 2 * (1 - t) * t * c[j] + t * t * q[j]);
+const meta = f => f.c ? qb(f.da.map(Number), f.c.map(Number), f.a.map(Number), 0.5) : [(+f.da[0] + +f.a[0]) / 2, (+f.da[1] + +f.a[1]) / 2];
+const dFreccia = f => f.c ? `M${+f.da[0]} ${+f.da[1]}Q${+f.c[0]} ${+f.c[1]} ${+f.a[0]} ${+f.a[1]}` : `M${+f.da[0]} ${+f.da[1]}L${+f.a[0]} ${+f.a[1]}`;
 function frecceMarkup(frecce = [], hit = false, pos = null, k = 1) {
   return frecce.map((f0, i) => {
     if (!TIPI_FRECCIA.includes(f0.tipo)) return '';
     const f = accorcia(f0, pos, k), d = dFreccia(f);
     const fodero = f.tipo !== 'movimento' ? `<path class="fodero" d="${d}"/>` : '';
-    return `<g class="freccia ${f.tipo}" data-i="${i}">${fodero}<path class="tratto" d="${d}" marker-end="url(#mk-${f.tipo})"/>${hit ? `<path class="hit" d="${dFreccia(f0)}"/>` : ''}</g>`;
+    const m = meta(f0);
+    const extra = hit ? `<path class="hit" d="${dFreccia(f0)}"/><circle class="maniglia${f0.c ? ' curva' : ''}" data-i="${i}" cx="${r1(m[0] * 10) / 10}" cy="${r1(m[1] * 10) / 10}" r=".36"><title>Trascina per curvare · doppio clic per raddrizzare</title></circle>` : '';
+    return `<g class="freccia ${f.tipo}" data-i="${i}">${fodero}<path class="tratto" d="${d}" marker-end="url(#mk-${f.tipo})"/>${extra}</g>`;
   }).join('');
+}
+const rettangolo = (p, q) => ({ tipo: 'zona', x: r1(Math.min(p[0], q[0])), y: r1(Math.min(p[1], q[1])), w: r1(Math.abs(p[0] - q[0])), h: r1(Math.abs(p[1] - q[1])) });
+function segniMarkup(segni = [], vert = false) {
+  const rot = vert ? ' transform="rotate(90)"' : '';
+  return segni.map((g, i) => g.tipo === 'zona'
+    ? `<rect class="segno zona" data-s="${i}" x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx=".7"/>`
+    : `<g class="segno testo" data-s="${i}" transform="translate(${g.p[0]} ${g.p[1]})"><text${rot}>${esc(String(g.t).toUpperCase())}</text></g>`).join('');
 }
 let nClip = 0;
 function anteprimaSVG(s) {
   const f = s.fasi[0], [x, y, w, h] = BOX[s.campo], id = 'clip' + (++nClip), k = 1.35;
-  return `<svg class="mini" viewBox="${x} ${y} ${w} ${h}" aria-hidden="true"><defs><clipPath id="${id}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath></defs><g clip-path="url(#${id})">${TERRENO}<g>${frecceMarkup(f.frecce, false, f.pos, k)}</g><g>${pedineMarkup(s, f.pos, false, k)}</g></g></svg>`;
+  return `<svg class="mini" viewBox="${x} ${y} ${w} ${h}" aria-hidden="true"><defs><clipPath id="${id}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath></defs><g clip-path="url(#${id})">${TERRENO}<g>${segniMarkup(f.segni)}</g><g>${frecceMarkup(f.frecce, false, f.pos, k)}</g><g>${pedineMarkup(s, f.pos, false, k)}</g></g></svg>`;
 }
 
 class Campo {
@@ -167,9 +205,9 @@ class Campo {
     this.opz = opz; this.edit = !!opz.editabile;
     const cid = 'clip' + (++nClip);
     this.host = host;
-    host.innerHTML = `<svg class="campo${this.edit ? ' editabile' : ''}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(opz.etichetta || 'Campo da futsal')}"><defs><clipPath id="${cid}"><rect class="clip-rect"/></clipPath></defs><g class="radice"><g clip-path="url(#${cid})">${TERRENO}<g class="g-frecce"></g><g class="g-temp"></g><g class="g-pedine"></g></g></g></svg>`;
+    host.innerHTML = `<svg class="campo${this.edit ? ' editabile' : ''}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(opz.etichetta || 'Campo da futsal')}"><defs><clipPath id="${cid}"><rect class="clip-rect"/></clipPath></defs><g class="radice"><g clip-path="url(#${cid})">${TERRENO}<g class="g-segni"></g><g class="g-frecce"></g><g class="g-temp"></g><g class="g-pedine"></g></g></g></svg>`;
     this.svg = host.firstElementChild; this.root = $('.radice', this.svg); this.clip = $('.clip-rect', this.svg);
-    this.gF = $('.g-frecce', this.svg); this.gT = $('.g-temp', this.svg); this.gP = $('.g-pedine', this.svg);
+    this.gS = $('.g-segni', this.svg); this.gF = $('.g-frecce', this.svg); this.gT = $('.g-temp', this.svg); this.gP = $('.g-pedine', this.svg);
     this.nodi = new Map(); this.vert = false; this.fv = true; this.k = 1;
     this._rs = () => { if (!this.s) return; const v = this.calcVert(); if (v !== this.vert) { this.vert = v; this.layout(); this.ridisegna(); } };
     addEventListener('resize', this._rs);
@@ -188,16 +226,17 @@ class Campo {
     this.k = this.vert && this.s.campo === 'intero' ? 1.3 : this.vert ? 1.1 : 1;
     this.host.style.setProperty('--ar', this.vert ? w / h : h / w);
   }
-  mostra(pos, frecce, fv = true) {
-    this.pos = pos; this.frecce = frecce;
+  mostra(pos, frecce, fv = true, segni = []) {
+    this.pos = pos; this.frecce = frecce; this.segni = segni;
+    this.gS.innerHTML = segniMarkup(segni, this.vert);
     this.gP.innerHTML = pedineMarkup(this.s, pos, this.vert, this.k);
     this.nodi.clear(); $$('.pedina', this.gP).forEach(n => this.nodi.set(n.dataset.id, n));
     this.gF.innerHTML = frecceMarkup(frecce, this.edit, pos, this.k);
     this.frecceVisibili(fv);
   }
-  ridisegna() { if (this.pos) this.mostra(this.pos, this.frecce, this.fv); }
+  ridisegna() { if (this.pos) this.mostra(this.pos, this.frecce, this.fv, this.segni); }
   sposta(pos) { for (const [id, n] of this.nodi) { const q = pos[id]; if (q) n.setAttribute('transform', trPed(q, this.k)); } }
-  frecceVisibili(v) { this.fv = v; this.gF.classList.toggle('nascoste', !v); }
+  frecceVisibili(v) { this.fv = v; this.gF.classList.toggle('nascoste', !v); this.gS.classList.toggle('nascoste', !v); }
   punto(e) { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(this.root.getScreenCTM().inverse()); return [p.x, p.y]; }
   distruggi() { removeEventListener('resize', this._rs); }
   ascolta() {
@@ -205,13 +244,24 @@ class Campo {
     svg.addEventListener('pointerdown', e => {
       if (e.button > 0 || o.bloccato?.()) return;
       const t = st.strumento, p = this.punto(e);
-      const nodo = e.target.closest('.pedina'), fr = e.target.closest('.freccia');
-      if (t === 'gomma') { if (fr) o.cancellaFreccia(+fr.dataset.i); return; }
+      const nodo = e.target.closest('.pedina'), fr = e.target.closest('.freccia'), sg = e.target.closest('.segno'), man = e.target.closest('.maniglia');
+      if (t === 'gomma') { if (fr) o.cancellaFreccia(+fr.dataset.i); else if (sg) o.cancellaSegno(+sg.dataset.s); return; }
       if (t === 'sposta') {
-        if (!nodo) return;
-        const id = nodo.dataset.id, q = this.pos[id];
-        this.drag = { id, off: [q[0] - p[0], q[1] - p[1]], mosso: false };
-        o.inizioModifica(); nodo.classList.add('presa');
+        if (nodo) {
+          const id = nodo.dataset.id, q = this.pos[id];
+          this.drag = { id, off: [q[0] - p[0], q[1] - p[1]], mosso: false };
+          o.inizioModifica(); nodo.classList.add('presa');
+        } else if (man) {
+          this.curva = { i: +man.dataset.i, mosso: false }; o.inizioModifica();
+        } else if (sg) {
+          const i = +sg.dataset.s, g = this.segni[i], o0 = g.tipo === 'zona' ? [g.x, g.y] : g.p;
+          this.dragS = { i, off: [o0[0] - p[0], o0[1] - p[1]], mosso: false }; o.inizioModifica();
+        } else return;
+      } else if (t === 'testo') {
+        if (sg?.classList.contains('testo')) o.modificaEtichetta(+sg.dataset.s); else o.nuovaEtichetta(limita(p, this.s.campo));
+        return;
+      } else if (t === 'zona') {
+        const q = limita(p, this.s.campo); this.zona = { da: q, a: q };
       } else {
         const da = nodo ? [...this.pos[nodo.dataset.id]] : limita(p, this.s.campo);
         this.disegno = { tipo: t, da, a: da };
@@ -223,13 +273,36 @@ class Campo {
         const p = this.punto(e), q = limita([p[0] + this.drag.off[0], p[1] + this.drag.off[1]], this.s.campo);
         this.pos[this.drag.id] = q; this.drag.mosso = true;
         this.nodi.get(this.drag.id)?.setAttribute('transform', trPed(q, this.k));
+        // la palla attaccata segue chi la porta
+        if (this.drag.id !== 'palla' && o.portatore?.() === this.drag.id && this.pos.palla) {
+          this.pos.palla = piedi(q); this.nodi.get('palla')?.setAttribute('transform', trPed(this.pos.palla, this.k));
+        }
+      } else if (this.curva) {
+        const f = this.frecce[this.curva.i], m = this.punto(e), mid = [(+f.da[0] + +f.a[0]) / 2, (+f.da[1] + +f.a[1]) / 2];
+        if (dist(m, mid) < 0.45) delete f.c; // vicino alla retta: torna dritta
+        else f.c = [r1(2 * m[0] - mid[0]), r1(2 * m[1] - mid[1])];
+        this.curva.mosso = true;
+        this.gF.innerHTML = frecceMarkup(this.frecce, true, this.pos, this.k);
+      } else if (this.dragS) {
+        const g = this.segni[this.dragS.i], p = this.punto(e), q = [r1(p[0] + this.dragS.off[0]), r1(p[1] + this.dragS.off[1])];
+        if (g.tipo === 'zona') { g.x = q[0]; g.y = q[1]; } else g.p = limita(q, this.s.campo);
+        this.dragS.mosso = true; this.gS.innerHTML = segniMarkup(this.segni, this.vert);
+      } else if (this.zona) {
+        this.zona.a = limita(this.punto(e), this.s.campo);
+        this.gT.innerHTML = segniMarkup([rettangolo(this.zona.da, this.zona.a)]);
       } else if (this.disegno) {
         this.disegno.a = limita(this.punto(e), this.s.campo);
         this.gT.innerHTML = frecceMarkup([this.disegno]);
       }
     });
     const fine = () => {
-      if (this.drag) { const { id, mosso } = this.drag; this.nodi.get(id)?.classList.remove('presa'); this.drag = null; o.fineModifica(mosso); }
+      if (this.drag) { const { id, mosso } = this.drag; this.nodi.get(id)?.classList.remove('presa'); this.drag = null; o.fineModifica(mosso, id); }
+      else if (this.curva) { const { mosso } = this.curva; this.curva = null; o.fineModifica(mosso); }
+      else if (this.dragS) { const { mosso } = this.dragS; this.dragS = null; o.fineModifica(mosso); }
+      else if (this.zona) {
+        const z = rettangolo(this.zona.da, this.zona.a); this.zona = null; this.gT.innerHTML = '';
+        if (z.w > 1 && z.h > 1) o.aggiungiSegno(z);
+      }
       else if (this.disegno) {
         const d = this.disegno; this.disegno = null; this.gT.innerHTML = '';
         if (dist(d.da, d.a) > 0.8) o.aggiungiFreccia({ tipo: d.tipo, da: d.da, a: d.a });
@@ -237,6 +310,13 @@ class Campo {
     };
     svg.addEventListener('pointerup', fine);
     svg.addEventListener('pointercancel', fine);
+    svg.addEventListener('dblclick', e => {
+      if (st.strumento !== 'sposta' || o.bloccato?.()) return;
+      // con la cattura del puntatore il bersaglio del doppio clic è l'svg: si guarda cosa c'è sotto il dito
+      const sotto = document.elementFromPoint(e.clientX, e.clientY) || e.target;
+      const man = sotto.closest('.maniglia'), sg = sotto.closest('.segno.testo');
+      if (man) o.raddrizza(+man.dataset.i); else if (sg) o.modificaEtichetta(+sg.dataset.s);
+    });
   }
 }
 
@@ -246,11 +326,20 @@ function creaPlayer(campo, getS, onAgg) {
   const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
   function mostra(i) {
     const s = getS(); fase = Math.max(0, Math.min(i, s.fasi.length - 1));
-    const f = s.fasi[fase]; campo.mostra(f.pos, f.frecce, true); onAgg(fase, inCorso);
+    const f = s.fasi[fase]; campo.mostra(f.pos, f.frecce, true, f.segni); onAgg(fase, inCorso);
   }
   function anima(da, a, tk) {
     return new Promise(res => {
       const s = getS(), P0 = s.fasi[da].pos, P1 = s.fasi[a].pos, D = riduciMoto() ? 1 : 1300 / st.velocita, t0 = performance.now();
+      // chi ha una freccia curva tra le due fasi corre lungo la curva; la palla condotta resta ai piedi
+      const lo = s.fasi[Math.min(da, a)], Plo = lo.pos, Phi = s.fasi[Math.max(da, a)].pos, curve = {};
+      for (const id of Object.keys(Plo)) {
+        const p = Plo[id], q = Phi[id]; if (!q || dist(p, q) < 0.6) continue;
+        const tipi = id === 'palla' ? ['passaggio', 'tiro'] : ['movimento'];
+        const f = lo.frecce.find(x => x.c && tipi.includes(x.tipo) && dist(x.da, p) < 1.6 && dist(x.a, q) < 1.6);
+        if (f) curve[id] = f.c.map(Number);
+      }
+      const conduce = s.fasi[da].palla && s.fasi[da].palla === s.fasi[a].palla ? s.fasi[da].palla : null;
       occupato = true; campo.frecceVisibili(false);
       onAgg(a, inCorso, true); // nota e contatore passano subito alla fase in arrivo
       const passo = now => {
@@ -258,8 +347,9 @@ function creaPlayer(campo, getS, onAgg) {
         const t = Math.min(1, (now - t0) / D), k = ease(t), pos = {};
         for (const id of Object.keys({ ...P0, ...P1 })) {
           const p = P0[id] || P1[id], q = P1[id] || P0[id];
-          pos[id] = [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
+          pos[id] = curve[id] ? qb(p, curve[id], q, k) : [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
         }
+        if (conduce && pos[conduce] && pos.palla) pos.palla = [pos[conduce][0] + OFF_P, pos[conduce][1] + OFF_P];
         campo.sposta(pos);
         if (t < 1) requestAnimationFrame(passo); else { occupato = false; mostra(a); res(true); }
       };
@@ -433,7 +523,7 @@ function vistaSchema(id) {
   app.innerHTML = `<section class="dettaglio">
     <div class="barra"><a class="btn ghost" href="#/">${ICO.indietroLista}Schemi</a><div class="spazio"></div>
       <button class="btn ghost solo-normale" data-a="condividi">${ICO.condividi}Condividi</button>
-      ${st.editor ? `<a class="btn primario solo-normale" href="#/m/${encodeURIComponent(s.id)}">Modifica</a>` : ''}</div>
+      ${st.editor ? `<a class="btn ghost solo-normale solo-largo" href="#/copia/${encodeURIComponent(s.id)}">Duplica</a><a class="btn primario solo-normale" href="#/m/${encodeURIComponent(s.id)}">Modifica</a>` : ''}</div>
     <div class="palco${n > 1 ? ' con-fasi' : ''}">
       <header class="palco-testa"><div><h1>${esc(s.titolo)}</h1><span class="categoria">${esc(nomeCat(s.categoria))} · ${s.campo === 'meta' ? 'metà campo' : 'campo intero'}</span></div>
         <button class="btn solo-proiezione" data-a="esci-proiezione">${ICO.chiudi}Esci</button>
@@ -511,15 +601,16 @@ function vistaSchema(id) {
 }
 
 // ───────────────────────── vista: editor ─────────────────────────
-function vistaEditor(id) {
+function vistaEditor(id, copia = false) {
   if (!st.editor) { location.replace('#/'); return; }
   const orig = id ? st.schemi.find(x => x.id === id) : null;
   if (id && !orig) { app.innerHTML = `<div class="vuoto"><h2>Schema non trovato</h2><a class="btn primario" href="#/">Torna agli schemi</a></div>`; return; }
   const d = orig ? clone(orig) : nuovoSchema();
-  let esiste = !!orig;
+  if (copia) { d.id = uid(); d.titolo = `${d.titolo} (copia)`.slice(0, 80); delete d.aggiornato; }
+  let esiste = !!orig && !copia;
   const storico = [];
   st.dirty = false; // un modulo nuovo e intatto non chiede conferma all'uscita
-  document.title = `${orig ? 'Modifica' : 'Nuovo schema'} · ${SQ.nome}`;
+  document.title = `${copia ? 'Copia' : orig ? 'Modifica' : 'Nuovo schema'} · ${SQ.nome}`;
 
   app.innerHTML = `<section class="editor">
     <div class="barra">
@@ -542,6 +633,7 @@ function vistaEditor(id) {
           <div class="fasi-testa"><strong class="fase-n"></strong>
             <div class="fasi-azioni">
               <button class="btn piccolo primario" data-a="nuova-fase" title="Copia questa fase come punto di partenza della successiva">+ Nuova fase</button>
+              <button class="btn piccolo ghost" data-a="importa" title="Inserisci dopo questa fase le fasi di un altro schema">Copia fasi da…</button>
               <button class="btn piccolo ghost" data-a="fase-sx" title="Scambia questa fase con la precedente">Sposta prima</button>
               <button class="btn piccolo ghost" data-a="fase-dx" title="Scambia questa fase con la successiva">Sposta dopo</button>
               <button class="btn piccolo ghost pericolo" data-a="elimina-fase">Elimina fase</button>
@@ -559,9 +651,12 @@ function vistaEditor(id) {
           <li>Posiziona pedine e palla con <b>Sposta</b>.</li>
           <li>Premi <b>+ Nuova fase</b>: la fase viene copiata, sposta le pedine dove arrivano.</li>
           <li>Torna alla fase precedente e premi <b>Frecce automatiche</b>, oppure disegna le frecce a mano trascinando sul campo.</li>
+          <li>Con <b>Sposta</b>, trascina il pallino a metà di una freccia per curvarla (doppio clic la raddrizza).</li>
+          <li>Lascia la palla su una pedina per attaccarla: la segue negli spostamenti e nell'animazione.</li>
+          <li><b>Zona</b> evidenzia un'area, <b>Etichetta</b> scrive sul campo; si copiano nella fase nuova.</li>
           <li>Prova con ▶, poi <b>Salva</b>. Dall'elenco, <b>Pubblica sul sito</b> per mandarlo ai giocatori.</li>
-        </ol><p>Scorciatoie: S M P T G per gli strumenti, spazio play, ⌘Z annulla, ⌘S salva.</p></details>
-        <div class="zona-pericolo"${esiste ? '' : ' hidden'}><button class="btn piccolo pericolo" data-a="elimina">Elimina schema</button></div>
+        </ol><p>Scorciatoie: S M P T Z E G per gli strumenti, spazio play, ⌘Z annulla, ⌘S salva.</p></details>
+        <div class="zona-pericolo"${esiste ? '' : ' hidden'}><a class="btn piccolo ghost" data-a="duplica" href="#/copia/${encodeURIComponent(d.id)}" title="Crea una copia dell'ultima versione salvata">Duplica schema</a><button class="btn piccolo pericolo" data-a="elimina">Elimina schema</button></div>
       </aside>
     </div>
   </section>`;
@@ -574,10 +669,37 @@ function vistaEditor(id) {
     editabile: true,
     bloccato: () => player.occupato,
     inizioModifica: memo,
-    fineModifica: mosso => { if (mosso) segna(); else storico.pop(); },
-    aggiungiFreccia: f => { memo(); d.fasi[player.fase].frecce.push(f); ridisegna(); segna(); },
-    cancellaFreccia: i => { memo(); d.fasi[player.fase].frecce.splice(i, 1); ridisegna(); segna(); },
+    fineModifica: (mosso, id) => {
+      if (!mosso) { storico.pop(); return; }
+      if (id === 'palla') aggancia(); else if (id && fase().palla === id) ridisegna();
+      segna();
+    },
+    portatore: () => fase().palla,
+    aggiungiFreccia: f => { memo(); fase().frecce.push(f); ridisegna(); segna(); },
+    cancellaFreccia: i => { memo(); fase().frecce.splice(i, 1); ridisegna(); segna(); },
+    raddrizza: i => { const f = fase().frecce[i]; if (!f?.c) return; memo(); delete f.c; ridisegna(); segna(); },
+    aggiungiSegno: g => { memo(); (fase().segni ||= []).push(g); ridisegna(); segna(); scegliStrumento('sposta'); },
+    cancellaSegno: i => { memo(); fase().segni.splice(i, 1); ridisegna(); segna(); },
+    nuovaEtichetta: async p => {
+      const t = await chiediTesto(); if (!t) return;
+      memo(); (fase().segni ||= []).push({ tipo: 'testo', p, t }); ridisegna(); segna();
+    },
+    modificaEtichetta: async i => {
+      const g = fase().segni[i]; const t = await chiediTesto(g.t); if (t === null) return;
+      memo(); if (t) g.t = t; else fase().segni.splice(i, 1); ridisegna(); segna();
+    },
   });
+  const fase = () => d.fasi[player.fase];
+  // palla lasciata su una pedina: si attacca e la segue; lasciata nel vuoto: si stacca
+  const aggancia = () => {
+    const f = fase(), b = f.pos.palla; let chi = null, min = R_PED + R_PALLA + 0.35;
+    for (const p of d.pedine) if (p.tipo !== 'palla' && f.pos[p.id]) { const dd = dist(f.pos[p.id], b); if (dd < min) { min = dd; chi = p.id; } }
+    if (chi) {
+      const nuovo = f.palla !== chi; f.palla = chi; f.pos.palla = piedi(f.pos[chi]);
+      if (nuovo) toast(`Palla attaccata a ${AVV.includes(chi) ? 'avversario ' + chi.slice(1) : chi}: si muove con la pedina`);
+    } else if (f.palla) { delete f.palla; toast('Palla staccata'); }
+    ridisegna();
+  };
   let agg = null;
   const nota = $('.nota', app);
   const player = creaPlayer(campo, () => d, (i, c) => {
@@ -603,7 +725,7 @@ function vistaEditor(id) {
     memo();
     if (d.pedine.some(p => p.id === pid)) {
       d.pedine = d.pedine.filter(p => p.id !== pid);
-      d.fasi.forEach(f => delete f.pos[pid]);
+      d.fasi.forEach(f => { delete f.pos[pid]; if (f.palla === pid || pid === 'palla') delete f.palla; });
     } else {
       d.pedine.push({ id: pid, tipo: pid === 'palla' ? 'palla' : AVV.includes(pid) ? 'avv' : 'noi' });
       ordinaPedine(d.pedine);
@@ -652,7 +774,8 @@ function vistaEditor(id) {
     },
     'nuova-fase': () => {
       memo(); const i = player.fase;
-      d.fasi.splice(i + 1, 0, { nota: '', pos: clone(d.fasi[i].pos), frecce: [] });
+      const f0 = d.fasi[i];
+      d.fasi.splice(i + 1, 0, { nota: '', pos: clone(f0.pos), frecce: [], segni: clone(f0.segni || []), ...(f0.palla ? { palla: f0.palla } : {}) });
       player.vai(i + 1); segna(); scegliStrumento('sposta');
       toast(`Fase ${i + 2}: sposta le pedine dove arrivano`);
     },
@@ -661,12 +784,46 @@ function vistaEditor(id) {
       memo(); const i = player.fase; d.fasi.splice(i, 1); player.vai(Math.min(i, d.fasi.length - 1)); segna();
     },
     'fase-sx': () => scambia(-1), 'fase-dx': () => scambia(1),
+    importa: () => {
+      const altri = st.schemi.filter(s => s.id !== d.id);
+      const ok = altri.filter(s => s.campo === d.campo);
+      if (!ok.length) { toast(altri.length ? `Nessun altro schema su ${d.campo === 'meta' ? 'metà campo' : 'campo intero'} da cui copiare` : 'Non ci sono altri schemi salvati da cui copiare'); return; }
+      const dl = finestra(`<form method="dialog" class="importa"><h2>Copia fasi da un altro schema</h2>
+        <label class="campo-form">Schema<select name="da">${ok.map(s => `<option value="${esc(s.id)}">${esc(s.titolo)} · ${s.fasi.length} ${s.fasi.length === 1 ? 'fase' : 'fasi'}</option>`).join('')}</select></label>
+        <fieldset class="scelta-fasi"><legend>Fasi da copiare</legend><div class="voci"></div></fieldset>
+        <p class="tenue">Vengono inserite dopo la fase ${player.fase + 1}. Le pedine che mancano qui vengono aggiunte.</p>
+        <div class="finestra-azioni"><button type="button" class="btn ghost" data-chiudi>Annulla</button><button class="btn primario" value="ok">Copia fasi</button></div></form>`);
+      const sel = $('select', dl), voci = $('.voci', dl);
+      const elenco = () => { const s = ok.find(x => x.id === sel.value); voci.innerHTML = s.fasi.map((f, k) => `<label class="spunta"><input type="checkbox" value="${k}" checked><b>${k + 1}</b><span>${esc(f.nota) || 'Fase ' + (k + 1)}</span></label>`).join(''); };
+      sel.addEventListener('change', elenco); elenco();
+      dl.addEventListener('close', () => {
+        if (dl.returnValue !== 'ok') return;
+        const s = ok.find(x => x.id === sel.value), scelte = $$('input:checked', voci).map(x => s.fasi[+x.value]);
+        if (!scelte.length) return;
+        memo();
+        const nuove = clone(scelte), i = player.fase, qui = d.fasi[i];
+        for (const p of s.pedine) if (!d.pedine.some(x => x.id === p.id) && nuove.some(f => f.pos[p.id])) {
+          d.pedine.push({ ...p }); const da = nuove.find(f => f.pos[p.id]).pos[p.id];
+          d.fasi.forEach(f => { f.pos[p.id] = [...da]; });
+        }
+        ordinaPedine(d.pedine);
+        nuove.forEach(f => {
+          for (const p of d.pedine) if (!f.pos[p.id]) f.pos[p.id] = [...(qui.pos[p.id] || POS0[d.campo][p.id])];
+          for (const k of Object.keys(f.pos)) if (!d.pedine.some(p => p.id === k)) delete f.pos[k];
+          f.segni ||= []; f.frecce ||= [];
+        });
+        d.fasi.splice(i + 1, 0, ...nuove);
+        disegnaPedine(); campo.imposta(d); player.vai(i + 1); segna();
+        toast(`${nuove.length === 1 ? 'Copiata 1 fase' : `Copiate ${nuove.length} fasi`} da «${s.titolo}»`);
+      });
+    },
     auto: () => {
       const i = player.fase;
       if (i >= d.fasi.length - 1) { toast('Le frecce automatiche collegano questa fase alla successiva: crea prima la fase dopo con «+ Nuova fase»', 'errore'); return; }
       const A = d.fasi[i].pos, B = d.fasi[i + 1].pos, nuove = [];
       for (const p of d.pedine) {
         const a = A[p.id], b = B[p.id]; if (!a || !b || dist(a, b) < 0.6) continue;
+        if (p.tipo === 'palla' && d.fasi[i].palla && d.fasi[i].palla === d.fasi[i + 1].palla) continue; // conduzione: basta il movimento di chi la porta
         if (p.tipo === 'palla') nuove.push({ tipo: 'passaggio', da: verso(a, b, R_PALLA + 0.1), a: verso(b, a, 0.3) });
         else if (dist(a, b) > R_PED + 0.3) nuove.push({ tipo: 'movimento', da: verso(a, b, R_PED + 0.1), a: verso(b, a, 0.25) });
       }
@@ -701,8 +858,8 @@ function vistaEditor(id) {
       await apiPost('api/salva', { versione: 1, squadra: SQ.nome, schemi: nuovi });
       st.schemi = nuovi; segna(false);
       if (!esiste) {
-        esiste = true; history.replaceState(null, '', '#/m/' + encodeURIComponent(d.id)); hashPrec = location.hash;
-        $('[data-a=esci]', app).setAttribute('href', '#/s/' + encodeURIComponent(d.id)); $('.zona-pericolo', app).hidden = false;
+        esiste = true; document.title = `Modifica · ${SQ.nome}`; history.replaceState(null, '', '#/m/' + encodeURIComponent(d.id)); hashPrec = location.hash;
+        $('[data-a=esci]', app).setAttribute('href', '#/s/' + encodeURIComponent(d.id)); $('.zona-pericolo', app).hidden = false; $('[data-a=duplica]', app).setAttribute('href', '#/copia/' + encodeURIComponent(d.id));
       }
       toast('Schema salvato. Per mandarlo ai giocatori: «Pubblica sul sito» dall\'elenco');
     } catch (err) { toast('Salvataggio non riuscito: ' + err.message, 'errore'); }
@@ -729,7 +886,8 @@ function vistaEditor(id) {
 
   disegnaPedine(); impostaCampo(d.campo); scegliStrumento(st.strumento === 'gomma' ? 'sposta' : st.strumento);
   campo.imposta(d); player.vai(0); segna(false);
-  if (!orig) { statoSalv.textContent = 'Nuovo schema'; setTimeout(() => $('[name=titolo]', app).focus(), 50); }
+  if (copia) { segna(true); statoSalv.textContent = 'Copia non ancora salvata'; setTimeout(() => $('[name=titolo]', app).select(), 50); }
+  else if (!orig) { statoSalv.textContent = 'Nuovo schema'; setTimeout(() => $('[name=titolo]', app).focus(), 50); }
   pulisci = () => { player.distruggi(); campo.distruggi(); viaTasti(); app.removeEventListener('click', clic); document.removeEventListener('keydown', tasti); removeEventListener('beforeunload', primaDiUscire); };
 }
 
@@ -746,6 +904,7 @@ function route() {
   if (v === 's' && dec) vistaSchema(dec);
   else if (v === 'm' && dec) vistaEditor(dec);
   else if (v === 'nuovo') vistaEditor(null);
+  else if (v === 'copia' && dec) vistaEditor(dec, true);
   else vistaLista();
 }
 
