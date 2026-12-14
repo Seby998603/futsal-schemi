@@ -54,7 +54,8 @@ function doPost(e) {
 //   ?schema=…   chi ha studiato uno schema (senza parametri: tutti gli schemi)
 function doGet(e) {
   const p = (e && e.parameter) || {};
-  const quando = v => v instanceof Date ? v.toISOString() : String(v);
+  // le date lette dal Foglio non sempre risultano «instanceof Date»: si riconoscono da getTime
+  const quando = v => v && typeof v.getTime === 'function' ? new Date(v.getTime()).toISOString() : String(v);
   if (p.partita) {
     const righe = foglio(PRESENZE).getDataRange().getValues().slice(1)
       .filter(r => r[1] && String(r[2]) === p.partita)

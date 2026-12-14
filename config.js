@@ -6,7 +6,7 @@ window.SQUADRA = {
   repo: "Seby998603/futsal-schemi",
   ramo: "main",
   // indirizzo dell'app web Google (studiati-google.gs) che registra «Ho studiato questo schema» e le risposte alle convocazioni (vuoto = tutto nascosto)
-  studiati: "",
+  studiati: "https://script.google.com/macros/s/AKfycbwwgqs9HpulqDH_DgKOcYXB4qa92owvpYg0rEfY78tAAPmCEEeqmPCe9O6a8zROiDmWsA/exec",
   colori: {
     giocatore: "#0b1d5c",       // maglia giocatori di movimento (blu notte dello stemma)
     bordoGiocatore: "#0b1d5c",

@@ -1213,6 +1213,8 @@ async function mostraImmagine(promessa, nomeFile) {
 const nomeFile = t => (String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'schema') + '.png';
 
 // ───────────────────────── «Ho studiato questo schema» ─────────────────────────
+// momento di una riga del registro, per tenere la più recente (0 se la data non si legge)
+const ora = r => Date.parse(r.quando) || 0;
 // i giocatori segnano gli schemi studiati; il registro è un Foglio Google (indirizzo in config.js, voce «studiati»)
 const IO_KEY = 'fgs-io', STUDIATI_KEY = 'fgs-studiati';
 const leggiIo = () => { try { return localStorage.getItem(IO_KEY) || ''; } catch { return ''; } };
@@ -1259,7 +1261,7 @@ async function caricaStudiato(s, box) {
   try { const r = await fetch(`${SQ.studiati}?schema=${encodeURIComponent(s.id)}&t=${Date.now()}`); righe = (await r.json()).righe || []; }
   catch { box.innerHTML = '<h2>Chi l\'ha studiato</h2><p class="tenue">Registro non raggiungibile.</p>'; return; }
   const ultimo = new Map(); // per giocatore, la conferma più recente
-  for (const r of righe) { const k = r.nome.trim().toLowerCase(), p = ultimo.get(k); if (!p || r.quando > p.quando) ultimo.set(k, r); }
+  for (const r of righe) { const k = r.nome.trim().toLowerCase(), p = ultimo.get(k); if (!p || ora(r) > ora(p)) ultimo.set(k, r); }
   const attuali = [...ultimo.values()].filter(r => r.versione === (s.aggiornato || '')), vecchi = [...ultimo.values()].filter(r => r.versione !== (s.aggiornato || ''));
   const visti = new Set(attuali.map(r => r.nome.trim().toLowerCase()));
   const mancano = st.rosa.giocatori.filter(n => !visti.has(n.trim().toLowerCase()));
@@ -1332,7 +1334,7 @@ async function caricaPresenze(p, box) {
   catch { box.innerHTML = '<h2>Risposte</h2><p class="tenue">Registro non raggiungibile.</p>'; return; }
   if (!box.isConnected) return;
   const ultima = new Map(); // per giocatore, la risposta più recente
-  for (const r of righe) { if (!RISPOSTE[r.risposta]) continue; const k = r.nome.trim().toLowerCase(), q = ultima.get(k); if (!q || r.quando > q.quando) ultima.set(k, r); }
+  for (const r of righe) { if (!RISPOSTE[r.risposta]) continue; const k = r.nome.trim().toLowerCase(), q = ultima.get(k); if (!q || ora(r) > ora(q)) ultima.set(k, r); }
   const di = n => ultima.get(n.trim().toLowerCase());
   const gruppo = k => p.convocati.filter(n => di(n)?.risposta === k);
   const senza = p.convocati.filter(n => !di(n));
