@@ -963,6 +963,7 @@ function vistaSchema(id, faseIniz = 1) {
     const tb = $('.tb-n', app);
     if (tb.textContent !== due(i + 1)) { tb.textContent = due(i + 1); const tab = $('.tabellone', app); tab.classList.remove('cambio'); void tab.offsetWidth; tab.classList.add('cambio'); }
     const nota = $('.fase-nota', app), t = s.fasi[i].nota;
+    if (nota.dataset.fase !== String(i)) { if (nota.dataset.fase && !riduciMoto()) nota.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' }); nota.dataset.fase = i; }
     nota.textContent = t || (n > 1 ? 'Nessuna nota per questa fase.' : 'Schema a una sola fase: guarda le posizioni e le frecce.');
     nota.classList.toggle('vuota', !t);
     voci.forEach((v, k) => { v.classList.toggle('att', k === i); if (k === i) v.setAttribute('aria-current', 'step'); else v.removeAttribute('aria-current'); });
@@ -1831,6 +1832,7 @@ async function vistaCronologia() {
   pulisci = () => app.removeEventListener('click', clic);
 }
 
+let paginaPrec = '';
 function route() {
   if (ignoraHash) { ignoraHash = false; return; }
   pulisci?.(); pulisci = null; hashPrec = location.hash; // uscendo, l'editor e la rosa salvano da soli
@@ -1839,6 +1841,9 @@ function route() {
   const [v, id, extra] = location.hash.replace(/^#\/?/, '').split('/');
   const dec = id ? decodeURIComponent(id) : null;
   scrollTo(0, 0);
+  // entrata breve della pagina, solo quando si cambia pagina (non cambiando fase)
+  const pagina = `${v}/${dec}`, nuovaPagina = pagina !== paginaPrec; paginaPrec = pagina;
+  if (nuovaPagina && !riduciMoto()) requestAnimationFrame(() => app.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2, .8, .2, 1)' }));
   if (v === 's' && dec) vistaSchema(dec, parseInt(extra, 10) || 1);
   else if (v === 'm' && dec) vistaEditor(dec);
   else if (v === 'nuovo') vistaEditor(null);
