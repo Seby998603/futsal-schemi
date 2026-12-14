@@ -51,6 +51,8 @@ const R_PED = 0.85, R_PALLA = 0.42;
 const OFF_P = 0.62; // palla attaccata: sta ai piedi della pedina, in basso a destra
 const piedi = q => [r1(q[0] + OFF_P), r1(q[1] + OFF_P)];
 const BOX = { meta: [18.8, -1.2, 22.9, 22.4], intero: [-1.7, -1.2, 43.4, 22.4] };
+// in verticale i nomi sotto le pedine sui lati lunghi uscirebbero dal campo: un po' di margine ai lati
+const MARGINE_VERT = 1.4;
 // posizioni di partenza (metri; campo 40×20, si attacca verso destra)
 const POS0 = {
   meta: { P: [21.4, 10], U: [25, 10], LS: [30, 3.5], LD: [30, 16.5], PV: [36.5, 10], palla: [26.1, 10.7],
@@ -96,6 +98,8 @@ const ICO = {
 const NOMI_RUOLO = Object.fromEntries(RUOLI);
 const nomeRuolo = (id, m) => m === '31' && id === 'U' ? 'Universale centrale' : NOMI_RUOLO[id] || id;
 const ruoliDi = m => MODULI[modulo(m)].ruoli.map(id => [id, nomeRuolo(id, modulo(m))]);
+// ruoli delle pedine in campo, nell'ordine del modulo dello schema (poi gli eventuali altri)
+const ruoliPresenti = s => [...new Set([...MODULI[modulo(s.modulo)].ruoli, ...RUOLI.map(([r]) => r)])].filter(r => s.pedine.some(p => p.id === r)).map(r => [r]);
 const ICO_STRUM = {
   sposta: '<svg viewBox="0 0 22 12" aria-hidden="true"><circle cx="11" cy="6" r="5" fill="currentColor"/></svg>',
   movimento: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h13" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2" fill="none"/><path d="M14 1.5 21 6l-7 4.5z" fill="currentColor"/></svg>',
@@ -109,7 +113,7 @@ const ICO_STRUM = {
 const riduciMoto = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const TERRENO = `<g class="terreno">
-<rect class="fondo" x="-1.7" y="-1.2" width="43.4" height="22.4"/>
+<rect class="fondo" x="-3.5" y="-3" width="47" height="26"/>
 <rect class="parquet" x="0" y="0" width="40" height="20"/>
 <path class="area" d="M0 2.5A6 6 0 0 1 6 8.5V11.5A6 6 0 0 1 0 17.5ZM40 2.5A6 6 0 0 0 34 8.5V11.5A6 6 0 0 0 40 17.5Z"/>
 <g class="porte"><rect x="-1" y="8.5" width="1" height="3"/><rect x="40" y="8.5" width="1" height="3"/></g>
@@ -596,7 +600,8 @@ class Campo {
   calcVert() { return !this.edit && innerWidth < 760 && innerHeight > innerWidth; }
   imposta(s) { this.s = s; this.vert = this.calcVert(); this.layout(); }
   layout() {
-    const [x, y, w, h] = BOX[this.s.campo] || BOX.meta;
+    const [x, y0, w, h0] = BOX[this.s.campo] || BOX.meta;
+    const m = this.vert ? MARGINE_VERT : 0, y = y0 - m, h = h0 + 2 * m;
     Object.entries({ x, y, width: w, height: h }).forEach(([k, v]) => this.clip.setAttribute(k, v));
     if (this.vert) { this.svg.setAttribute('viewBox', `${y} ${-(x + w)} ${h} ${w}`); this.root.setAttribute('transform', 'rotate(-90)'); }
     else { this.svg.setAttribute('viewBox', `${x} ${y} ${w} ${h}`); this.root.removeAttribute('transform'); }
@@ -920,7 +925,7 @@ function tastiPlayer(player) {
 const camp = (contenuto, vb = '-1.02 -1.02 2.04 2.04', cls = '') => `<svg class="campo ${cls}" viewBox="${vb}" aria-hidden="true"><rect x="-5" y="-5" width="20" height="20" class="parquet-legenda" fill="url(#pat-parquet)"/>${contenuto}</svg>`;
 function legendaMarkup(s) {
   const ped = (id, tipo) => pedineMarkup({ pedine: [{ id, tipo }] }, { [id]: [0, 0] }, false);
-  const ruoli = RUOLI.filter(([r]) => s.pedine.some(p => p.id === r)).map(([r]) => [r, nomeRuolo(r, s.modulo)]);
+  const ruoli = ruoliPresenti(s).map(([r]) => [r, nomeRuolo(r, s.modulo)]);
   const avv = s.pedine.some(p => p.tipo === 'avv');
   const fr = tipo => camp(frecceMarkup([{ tipo, da: [-1.9, 0], a: [1.9, 0] }]), '-2.4 -0.9 4.8 1.8', 'lungo');
   const tipi = new Set(s.fasi.flatMap(f => f.frecce.map(x => x.tipo)));
@@ -1359,7 +1364,7 @@ function vistaSchema(id, faseIniz = 1) {
   if (st.visti) { st.visti[s.id] = s.aggiornato || ''; scriviVisti(); }
   const n = s.fasi.length, due = k => String(k).padStart(2, '0'), nomi = nomiDi(s);
   const chipsRuoli = `<button class="chip" data-ruolo="" aria-pressed="false">Tutti</button>
-        ${RUOLI.filter(([r]) => s.pedine.some(p => p.id === r)).map(([r]) => `<button class="chip${nomi[r] ? ' con-nome' : ''}" data-ruolo="${r}" title="${esc(nomeRuolo(r, s.modulo))}${nomi[r] ? ' – ' + esc(nomi[r]) : ''}" aria-pressed="false"><b>${r}</b>${nomi[r] ? `<small>${esc(nomi[r])}</small>` : ''}</button>`).join('')}`;
+        ${ruoliPresenti(s).map(([r]) => `<button class="chip${nomi[r] ? ' con-nome' : ''}" data-ruolo="${r}" title="${esc(nomeRuolo(r, s.modulo))}${nomi[r] ? ' – ' + esc(nomi[r]) : ''}" aria-pressed="false"><b>${r}</b>${nomi[r] ? `<small>${esc(nomi[r])}</small>` : ''}</button>`).join('')}`;
   app.innerHTML = `<section class="dettaglio">
     <div class="barra"><a class="btn ghost" href="#/">${ICO.indietroLista}Schemi</a><div class="spazio"></div>
       <button class="btn ghost solo-normale solo-largo" data-a="stampa" title="Stampa o salva in PDF tutte le fasi">Stampa</button>
@@ -1722,7 +1727,7 @@ function vistaEditor(id, copia = false) {
       <div class="avv-riga" data-avv-riga><span>Avversari</span><button class="btn piccolo ghost" data-avv="-1" ${nAvv ? '' : 'disabled'} aria-label="Togli avversario">−</button><strong>${nAvv}</strong><button class="btn piccolo ghost" data-avv="1" ${nAvv < 5 ? '' : 'disabled'} aria-label="Aggiungi avversario">+</button></div>`;
   };
   const disegnaInterpreti = () => {
-    const ruoli = RUOLI.filter(([r]) => d.pedine.some(p => p.id === r)), q = st.rosa.quintetti[d.modulo] || {};
+    const ruoli = ruoliPresenti(d), q = st.rosa.quintetti[d.modulo] || {};
     $('.interpreti', app).innerHTML = ruoli.length ? ruoli.map(([r]) => `<label title="${esc(nomeRuolo(r, d.modulo))}"><span class="sigla${r === 'P' ? ' por' : ''}">${r}</span><input name="nome-${r}" list="dl-rosa" maxlength="30" value="${esc(d.nomi[r] || '')}" placeholder="${esc(q[r] || 'Nessun nome')}"></label>`).join('') : '<span class="tenue">Nessun giocatore in campo</span>';
   };
   const togglePedina = pid => {
@@ -2094,7 +2099,8 @@ async function vistaLavagna(id) {
   const mqVert = matchMedia('(max-width: 759px) and (orientation: portrait)');
   let vert = mqVert.matches;
   const disegna = () => {
-    const [x, y, w, h] = BOX[L.campo];
+    const [x, y0, w, h0] = BOX[L.campo];
+    const m = vert ? MARGINE_VERT : 0, y = y0 - m, h = h0 + 2 * m;
     svg.setAttribute('viewBox', vert ? `${y} ${-(x + w)} ${h} ${w}` : `${x} ${y} ${w} ${h}`);
     svg.classList.toggle('vert', vert);
     svg.dataset.strumento = strumento;
@@ -2316,6 +2322,9 @@ async function vistaAvversari(id) {
     else if (CAMPI_AVV.some(([k]) => k === t.name)) V.note[t.name] = t.value;
     else if (t.type === 'checkbox') { V.schemi = $$('.avv-scelte input:checked', app).map(x => x.value); t.closest('.avv-scelta').classList.toggle('on', t.checked); }
     else return;
+    // l'elenco a sinistra segue subito nome, data e schemi
+    const voce = $('.avv-voce.att', app);
+    if (voce) voce.innerHTML = `<strong>${esc(V.nome)}</strong><span class="tenue">${V.partita ? fmtData(V.partita) + ' · ' : ''}${V.schemi.length} ${V.schemi.length === 1 ? 'schema' : 'schemi'}</span>`;
     salvaPresto();
   };
   app.addEventListener('click', clic); app.addEventListener('input', input); app.addEventListener('change', input);
@@ -2426,6 +2435,8 @@ function vistaPartite(id) {
     if (stato()) { stato().textContent = 'Salvataggio…'; stato().className = 'stato-salv avv-stato sporco'; }
     clearTimeout(timer); timer = setTimeout(salvaOra, 900);
   };
+  // ridisegna la pagina togliendo prima gli ascoltatori di questa (altrimenti ogni clic conterebbe due volte)
+  const ridisegna = () => { if (!attivo) return; pulisci?.(); pulisci = null; vistaPartite(P.id); };
   const rosa = st.rosa.giocatori, conv = P ? [...new Set([...rosa, ...P.convocati])] : [];
   app.innerHTML = `<section class="avversari partite${P ? ' con-scheda' : ''}">
     <aside class="avv-elenco">
@@ -2476,8 +2487,8 @@ function vistaPartite(id) {
       lista.splice(lista.indexOf(P), 1); sporca = true; salvaOra().then(() => { location.hash = '#/partite'; });
     } else if (a === 'agg-conv' && P) {
       e.preventDefault(); const inp = $('[name=nuovo-conv]', app), n = inp.value.trim().slice(0, 30); if (!n) return;
-      if (!P.convocati.includes(n)) P.convocati.push(n); salvaPresto(); salvaOra().then(() => vistaPartite(P.id));
-    } else if (a === 'agg-quintetto' && P) { P.quintetti.push({ nome: `Quintetto ${P.quintetti.length + 1}`, modulo: st.rosa.modulo, ruoli: {} }); salvaPresto(); salvaOra().then(() => vistaPartite(P.id)); }
+      if (!P.convocati.includes(n)) P.convocati.push(n); salvaPresto(); salvaOra().then(ridisegna);
+    } else if (a === 'agg-quintetto' && P) { P.quintetti.push({ nome: `Quintetto ${P.quintetti.length + 1}`, modulo: st.rosa.modulo, ruoli: {} }); salvaPresto(); salvaOra().then(ridisegna); }
     else if (a === 'ricarica-presenze' && P) { $('.pres-riepilogo', app).innerHTML = '<h2>Risposte</h2><p class="tenue">Carico…</p>'; caricaPresenze(P, $('.pres-riepilogo', app)); }
     else if (a === 'immagine-partita' && P) mostraImmagine(immagineDistinta(P), nomeFile('distinta ' + P.avversario + ' ' + (P.data || '')));
     else if (a === 'stampa-partita' && P) {
@@ -2500,7 +2511,7 @@ function vistaPartite(id) {
       const Q = P.quintetti[+q.dataset.q], da = Q.modulo, m = t.value;
       const mappa = mappaRuoli(MODULI[da].ruoli.filter(x => x !== 'P').map(x => [x, pos0(da, 'meta', x)]), m, 'meta');
       Q.ruoli = Object.fromEntries(Object.entries(Q.ruoli).filter(([k]) => mappa[k]).map(([k, v]) => [mappa[k], v])); Q.modulo = m;
-      salvaPresto(); salvaOra().then(() => vistaPartite(P.id)); return;
+      salvaPresto(); salvaOra().then(ridisegna); return;
     }
     else if (q && t.name.startsWith('q-')) { const r = t.name.slice(2), v = t.value.trim(); if (v) P.quintetti[+q.dataset.q].ruoli[r] = v; else delete P.quintetti[+q.dataset.q].ruoli[r]; }
     else return;
