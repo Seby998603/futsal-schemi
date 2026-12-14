@@ -165,6 +165,16 @@ async function salvaDati(schemi, rosa = st.rosa, keepalive = false) {
 }
 // copia di sicurezza nel browser dello schema che stai modificando: se chiudi prima del salvataggio
 // o il server è spento, alla riapertura viene recuperata e salvata
+// novità per i giocatori: ogni telefono ricorda quale versione di ogni schema ha già aperto
+const VISTI_KEY = 'fgs-visti';
+const leggiVisti = () => { try { return JSON.parse(localStorage.getItem(VISTI_KEY) || 'null'); } catch { return null; } };
+const scriviVisti = () => { try { localStorage.setItem(VISTI_KEY, JSON.stringify(st.visti)); } catch { /* memoria non disponibile */ } };
+const novita = s => {
+  if (st.editor || !st.visti) return '';
+  const v = st.visti[s.id];
+  if (v === undefined) return 'Nuovo';
+  return s.aggiornato && s.aggiornato > v ? 'Aggiornato' : '';
+};
 const BOZZA_KEY = 'fgs-bozza';
 const scriviBozza = d => { try { localStorage.setItem(BOZZA_KEY, JSON.stringify({ quando: Date.now(), d })); } catch { /* memoria piena o non disponibile */ } };
 const leggiBozza = () => { try { return JSON.parse(localStorage.getItem(BOZZA_KEY) || 'null'); } catch { return null; } };
@@ -555,7 +565,7 @@ function vistaLista() {
   const catUsate = CATEGORIE.filter(c => conta(c.id));
   app.innerHTML = `<section class="lista${st.riordina ? ' riordino' : ''}">
     <div class="lista-testa">
-      <div><h1>Schemi</h1><p class="tenue">${st.schemi.length === 1 ? '1 schema' : st.schemi.length + ' schemi'}${catUsate.length > 1 ? ` in ${catUsate.length} categorie` : ''}</p></div>
+      <div><h1>Schemi</h1><p class="tenue">${st.schemi.length === 1 ? '1 schema' : st.schemi.length + ' schemi'}${catUsate.length > 1 ? ` in ${catUsate.length} categorie` : ''}${(n => n ? ` · <strong class="conta-novita">${n === 1 ? '1 novità' : n + ' novità'}</strong>` : '')(st.schemi.filter(novita).length)}</p></div>
       ${st.editor ? `<div class="azioni">
         <a class="btn ghost" href="#/rosa">Rosa</a>
         ${st.schemi.length > 1 ? `<button class="btn ghost${st.riordina ? ' on' : ''}" data-a="riordina" aria-pressed="${st.riordina}">${st.riordina ? 'Fine riordino' : 'Riordina'}</button>` : ''}
@@ -571,7 +581,7 @@ function vistaLista() {
   const scheda = (s, conCat, i, n) => st.riordina
     ? `<div class="scheda in-riordino" data-schema="${esc(s.id)}">${anteprimaSVG(s)}${meta(s, conCat)}
         <div class="riordina-tasti"><button class="btn piccolo" data-sposta="-1" ${i === 0 ? 'disabled' : ''}>Prima</button><button class="btn piccolo" data-sposta="1" ${i === n - 1 ? 'disabled' : ''}>Dopo</button></div></div>`
-    : `<a class="scheda" href="#/s/${encodeURIComponent(s.id)}">${anteprimaSVG(s)}${meta(s, conCat)}</a>`;
+    : `<a class="scheda" href="#/s/${encodeURIComponent(s.id)}">${(t => t ? `<span class="novita">${t}</span>` : '')(novita(s))}${anteprimaSVG(s)}${meta(s, conCat)}</a>`;
   const griglia = (lista, conCat) => `<div class="griglia">${lista.map((s, i) => scheda(s, conCat, i, lista.length)).join('')}</div>`;
   const disegna = () => {
     if (!st.schemi.length) {
@@ -676,6 +686,7 @@ function vistaSchema(id, faseIniz = 1) {
   const s = st.schemi.find(x => x.id === id);
   if (!s) { app.innerHTML = `<div class="vuoto"><h2>Schema non trovato</h2><p>Forse è stato rinominato o eliminato.</p><a class="btn primario" href="#/">Torna agli schemi</a></div>`; return; }
   document.title = `${s.titolo} · ${SQ.nome}`;
+  if (st.visti) { st.visti[s.id] = s.aggiornato || ''; scriviVisti(); }
   const n = s.fasi.length, due = k => String(k).padStart(2, '0'), nomi = nomiDi(s);
   app.innerHTML = `<section class="dettaglio">
     <div class="barra"><a class="btn ghost" href="#/">${ICO.indietroLista}Schemi</a><div class="spazio"></div>
@@ -1170,6 +1181,10 @@ async function avvio() {
     st.schemi = (Array.isArray(j.schemi) ? j.schemi : []).map(normalizza);
     st.rosa = normalizzaRosa(j.rosa);
     if (st.editor) await recuperaBozza();
+    else {
+      st.visti = leggiVisti();
+      if (!st.visti) { st.visti = Object.fromEntries(st.schemi.map(s => [s.id, s.aggiornato || ''])); scriviVisti(); }
+    }
   } catch {
     app.innerHTML = `<div class="vuoto"><h2>Impossibile caricare gli schemi</h2><p>Controlla la connessione a internet, poi riprova.</p><button class="btn primario" data-a="riprova">Riprova</button></div>`;
     $('[data-a=riprova]', app).addEventListener('click', () => location.reload());
