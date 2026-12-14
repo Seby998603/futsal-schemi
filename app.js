@@ -720,6 +720,95 @@ async function pubblica(e) {
   await aggiornaDaPubblicare(); if ($('.lista', app)) vistaLista();
 }
 
+// ───────────────────────── immagine da mandare (WhatsApp) ─────────────────────────
+// il campo SVG diventa un PNG: stile e caratteri vengono incorporati, così l'immagine è identica a quella a schermo
+let stilePronto = null;
+const aDataUrl = blob => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; r.readAsDataURL(blob); });
+function stileImmagine() {
+  stilePronto ??= (async () => {
+    let css = await (await fetch('app.css')).text();
+    const urls = [...new Set([...css.matchAll(/url\("(fonts\/[^"]+\.woff2)"\)/g)].map(m => m[1]))];
+    for (const u of urls) { try { css = css.split(`url("${u}")`).join(`url("${await aDataUrl(await (await fetch(u)).blob())}")`); } catch { /* carattere di riserva */ } }
+    return css.replace(/@media \(prefers-color-scheme: dark\)\s*\{[\s\S]*?\n\}\n/, '');
+  })();
+  return stilePronto;
+}
+async function svgImmagine(markup, larghezza) {
+  const css = await stileImmagine();
+  const defs = document.querySelector('body > svg defs')?.outerHTML || '';
+  const box = document.createElement('div'); box.innerHTML = markup;
+  const svg = box.querySelector('svg'); const [, , w, h] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
+  svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  svg.setAttribute('width', larghezza); svg.setAttribute('height', Math.round(larghezza * h / w));
+  svg.insertAdjacentHTML('afterbegin', `<style>${css}:root{${document.documentElement.style.cssText}}</style>${defs}`);
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    return img;
+  } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
+function righe(ctx, testo, max) {
+  const out = [];
+  for (const par of String(testo).split('\n')) {
+    let r = '';
+    for (const p of par.split(/\s+/)) { const prova = r ? r + ' ' + p : p; if (ctx.measureText(prova).width > max && r) { out.push(r); r = p; } else r = prova; }
+    out.push(r);
+  }
+  return out;
+}
+// quadri: [{ svg, n, nota }] in griglia; titolo e sottotitolo nella fascia in alto
+async function componiImmagine({ titolo, sotto, quadri, colonne = 1, larghezza = 1600 }) {
+  await document.fonts?.ready;
+  const M = 40, G = 28, lq = Math.floor((larghezza - 2 * M - (colonne - 1) * G) / colonne);
+  const imgs = await Promise.all(quadri.map(q => svgImmagine(q.svg, lq * 2)));
+  const c = document.createElement('canvas'), ctx = c.getContext('2d');
+  ctx.font = '500 26px Barlow, sans-serif';
+  const note = quadri.map(q => q.nota ? righe(ctx, q.nota, lq - (q.n ? 56 : 0)) : []);
+  const alt = imgs.map((im, i) => Math.round(lq * im.height / im.width) + (note[i].length ? 18 + note[i].length * 34 : 0) + (quadri[i].n && !note[i].length ? 0 : 0));
+  const testa = 150, righeGriglia = [];
+  for (let i = 0; i < quadri.length; i += colonne) righeGriglia.push(Math.max(...alt.slice(i, i + colonne)));
+  c.width = larghezza; c.height = testa + righeGriglia.reduce((a, b) => a + b + G, 0) + M - G + 50;
+  ctx.fillStyle = '#edf0f4'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#0f2a44'; ctx.fillRect(0, 0, c.width, testa - 30);
+  ctx.fillStyle = '#2ea3f2'; ctx.fillRect(0, testa - 34, c.width, 4);
+  ctx.fillStyle = '#ffffff'; ctx.font = '700 58px "Barlow Condensed", sans-serif'; ctx.textBaseline = 'alphabetic';
+  ctx.fillText(String(titolo).toUpperCase(), M, 70, larghezza - 2 * M);
+  ctx.fillStyle = '#b9c9da'; ctx.font = '500 26px Barlow, sans-serif'; ctx.fillText(sotto, M, 104, larghezza - 2 * M);
+  let y = testa;
+  quadri.forEach((q, i) => {
+    const col = i % colonne, x = M + col * (lq + G);
+    if (col === 0 && i > 0) y += righeGriglia[Math.floor(i / colonne) - 1] + G;
+    const h = Math.round(lq * imgs[i].height / imgs[i].width);
+    ctx.drawImage(imgs[i], x, y, lq, h);
+    if (q.n) {
+      ctx.fillStyle = '#0f2a44'; ctx.beginPath(); ctx.roundRect?.(x + 12, y + 12, 50, 50, 8) ?? ctx.rect(x + 12, y + 12, 50, 50); ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.font = '700 36px "Barlow Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.fillText(String(q.n), x + 37, y + 50); ctx.textAlign = 'left';
+    }
+    ctx.fillStyle = '#0f1f2e'; ctx.font = '500 26px Barlow, sans-serif';
+    note[i].forEach((r, k) => ctx.fillText(r, x, y + h + 40 + k * 34));
+  });
+  ctx.fillStyle = '#4d5f73'; ctx.font = '500 20px Barlow, sans-serif'; ctx.fillText(SQ.nome, M, c.height - 22);
+  return new Promise(ok => c.toBlob(ok, 'image/png'));
+}
+// anteprima con «Condividi» (WhatsApp dal telefono) e «Salva immagine»
+async function mostraImmagine(promessa, nomeFile) {
+  const dl = finestra(`<h2>Immagine</h2><div class="img-anteprima"><p class="tenue">Preparo l'immagine…</p></div>
+    <div class="finestra-azioni"><button type="button" class="btn ghost" data-chiudi>Chiudi</button><a class="btn" data-a="scarica" hidden>Salva immagine</a><button type="button" class="btn primario" data-a="manda" hidden>Condividi</button></div>`);
+  dl.classList.add('finestra-img');
+  let blob;
+  try { blob = await promessa; } catch (err) { $('.img-anteprima', dl).innerHTML = `<p class="errore-accesso">Immagine non riuscita: ${esc(err.message || 'errore')}</p>`; return; }
+  const url = URL.createObjectURL(blob), file = new File([blob], nomeFile, { type: 'image/png' });
+  $('.img-anteprima', dl).innerHTML = `<img src="${url}" alt="Anteprima dell'immagine">`;
+  const sc = $('[data-a=scarica]', dl); sc.href = url; sc.download = nomeFile; sc.hidden = false;
+  const m = $('[data-a=manda]', dl);
+  if (navigator.canShare?.({ files: [file] })) {
+    m.hidden = false;
+    m.addEventListener('click', () => navigator.share({ files: [file], title: nomeFile.replace(/\.png$/, '') }).catch(() => {}));
+  }
+  dl.addEventListener('close', () => setTimeout(() => URL.revokeObjectURL(url), 2000));
+}
+const nomeFile = t => (String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'schema') + '.png';
+
 // ───────────────────────── vista: schema ─────────────────────────
 function vistaSchema(id, faseIniz = 1) {
   const s = st.schemi.find(x => x.id === id);
@@ -730,6 +819,7 @@ function vistaSchema(id, faseIniz = 1) {
   app.innerHTML = `<section class="dettaglio">
     <div class="barra"><a class="btn ghost" href="#/">${ICO.indietroLista}Schemi</a><div class="spazio"></div>
       <button class="btn ghost solo-normale solo-largo" data-a="stampa" title="Stampa o salva in PDF tutte le fasi">Stampa</button>
+      <button class="btn ghost solo-normale" data-a="immagine" title="Immagine di tutte le fasi, da mandare su WhatsApp">Immagine</button>
       <button class="btn ghost solo-normale" data-a="condividi">${ICO.condividi}Condividi</button>
       ${st.editor ? `<a class="btn ghost solo-normale solo-largo" href="#/copia/${encodeURIComponent(s.id)}">Duplica</a><a class="btn primario solo-normale" href="#/m/${encodeURIComponent(s.id)}">Modifica</a>` : ''}</div>
     <div class="palco${n > 1 ? ' con-fasi' : ''}">
@@ -768,6 +858,14 @@ function vistaSchema(id, faseIniz = 1) {
     const fine = () => { el.parentNode?.removeChild(el); removeEventListener('afterprint', fine); };
     addEventListener('afterprint', fine);
     print();
+  });
+  $('[data-a=immagine]', app).addEventListener('click', () => {
+    const nm = st.nomiOn ? nomi : null;
+    mostraImmagine(componiImmagine({
+      titolo: s.titolo, sotto: `${nomeCat(s.categoria)} · ${s.campo === 'meta' ? 'metà campo' : 'campo intero'} · ${n} ${n === 1 ? 'fase' : 'fasi'}`,
+      colonne: n > 1 && s.campo === 'meta' ? 2 : 1,
+      quadri: s.fasi.map((f, i) => ({ svg: campoStatico(s, i, { cls: 'campo', nomi: nm }), n: n > 1 ? i + 1 : 0, nota: f.nota })),
+    }), nomeFile(s.titolo));
   });
   // la colonna del palco prende la larghezza reale del campo: titolo, tabellone e comandi ne seguono i bordi
   const det = $('.dettaglio', app), host = $('.campo-host', app);
@@ -1297,6 +1395,7 @@ async function vistaLavagna(id) {
         <button class="strum" data-a="pulisci" title="Cancella tutti i disegni, le pedine restano">Cancella disegni</button>
         <button class="strum" data-a="posizioni" title="Rimette le 10 pedine e la palla al loro posto">Pedine a posto</button>
         <button class="strum" data-a="schermo" title="Lavagna a tutto schermo">${ICO.proietta}<span>Schermo intero</span></button>
+        <button class="strum" data-a="immagine" title="Salva o manda la lavagna come immagine (WhatsApp)">Immagine</button>
       </div>
     </div></div>
     <div class="lav-host"><svg class="campo lav-campo" aria-label="Lavagna tattica"></svg></div>
@@ -1410,6 +1509,10 @@ async function vistaLavagna(id) {
     else if (a === 'campo') cambia(() => { L.campo = L.campo === 'intero' ? 'meta' : 'intero'; L.pezzi = L.pezzi.map(p => ({ ...p, p: dentro(p.p) })); });
     else if (a === 'pulisci') { if (L.tratti.length && confirm('Cancellare tutti i disegni di questa lavagna? Le pedine restano. Puoi sempre annullare.')) cambia(() => { L.tratti = []; }); }
     else if (a === 'posizioni') cambia(() => { L.pezzi = pezziIniziali(L.campo); });
+    else if (a === 'immagine') {
+      const copia = svg.cloneNode(true); $('.g-temp', copia)?.remove();
+      mostraImmagine(componiImmagine({ titolo: L.titolo, sotto: 'Lavagna tattica', larghezza: vert ? 1080 : 1600, quadri: [{ svg: copia.outerHTML, n: 0, nota: '' }] }), nomeFile(L.titolo));
+    }
     else if (a === 'schermo') { sez.classList.toggle('piena'); document.body.classList.toggle('lav-piena', sez.classList.contains('piena')); $('[data-a=schermo] span', sez).textContent = sez.classList.contains('piena') ? 'Esci' : 'Schermo intero'; }
     else if (a === 'nuova') { await salvaOra(); const n = nuovaLavagna(lista.length + 1); lista.unshift(n); salvaPresto(); location.hash = '#/lavagna/' + encodeURIComponent(n.id); }
     else if (a === 'rinomina') {
