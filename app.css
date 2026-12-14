@@ -657,3 +657,12 @@ i.cat-inattive { background: var(--giallo); color: var(--navy); }
 .gruppo.evidenza .scheda { border-color: color-mix(in srgb, var(--giallo) 75%, var(--bordo)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--giallo) 60%, transparent), var(--ombra); }
 .gruppo.evidenza .scheda-testo strong { font-size: 26px; }
 .gruppo.evidenza h2::before { background: var(--giallo); }
+
+/* campo a gesso: lavagna verde, linee bianche un po' sporche */
+.gesso { --c-parquet: #24493a; --c-parquet-venatura: #2f5a48; --c-area: rgba(255, 255, 255, .07); --c-bordo-campo: #16302a; --c-linee: #f1eee2; --c-movimento: #f1eee2; }
+.gesso #pat-parquet .giunto { opacity: 0; }
+.gesso #pat-parquet .listone { opacity: .14; }
+.gesso .terreno .linee, .gesso .terreno .porte rect { filter: url(#fl-gesso); stroke-width: .14; opacity: .92; }
+.gesso .terreno .area { stroke: none; }
+.gesso .freccia.passaggio .fodero, .gesso .freccia.tiro .fodero { stroke: #0c1f19; }
+.gesso .mini { background: #16302a; }

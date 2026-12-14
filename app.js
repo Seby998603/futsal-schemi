@@ -51,6 +51,7 @@ const ICO = {
   indietro: '<svg viewBox="0 0 24 24"><path d="M15.5 5 8.5 12l7 7 1.5-1.5L11.5 12 17 6.5z"/></svg>',
   avanti: '<svg viewBox="0 0 24 24"><path d="M8.5 5 7 6.5l5.5 5.5L7 17.5 8.5 19l7-7z"/></svg>',
   rivedi: '<svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>',
+  gesso: '<svg viewBox="0 0 24 24"><path d="M3 5h18v12H3z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 20h12M7 13l3-3 2 2 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   loop: '<svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg>',
   proietta: '<svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg>',
   chiudi: '<svg viewBox="0 0 24 24"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z"/></svg>',
@@ -91,6 +92,14 @@ const TERRENO = `<g class="terreno">
 const RUOLO_KEY = 'fgs-ruolo';
 const leggiRuolo = () => { try { return localStorage.getItem(RUOLO_KEY) || ''; } catch { return ''; } };
 const NOMI_KEY = 'fgs-nomi';
+const CAMPO_KEY = 'fgs-campo';
+const leggiGesso = () => { try { return localStorage.getItem(CAMPO_KEY) === 'gesso'; } catch { return false; } };
+// stile del campo: parquet o lavagna verde col gesso; vale per tutti i campi dell'app
+function impostaGesso(on) {
+  st.gesso = on; document.body.classList.toggle('gesso', on);
+  try { localStorage.setItem(CAMPO_KEY, on ? 'gesso' : 'parquet'); } catch { /* niente */ }
+  $$('[data-p=gesso], [data-a=gesso]').forEach(b => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+}
 const leggiNomi = () => { try { return localStorage.getItem(NOMI_KEY) !== '0'; } catch { return true; } };
 const st = { schemi: [], rosa: { giocatori: [], quintetto: {} }, nomiOn: leggiNomi(), riordina: false, editor: false, ruolo: leggiRuolo(), filtro: 'tutte', cerca: '', velocita: 1, loop: false, strumento: 'sposta', dirty: false };
 const app = document.getElementById('app');
@@ -551,6 +560,7 @@ const controlliMarkup = (proietta = false) => `<div class="controlli">
   <div class="opzioni">
     <select data-p="vel" aria-label="Velocità"><option value="0.5">0.5×</option><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
     <button class="tog" data-p="loop" title="Ripeti in loop" aria-label="Loop" aria-pressed="false">${ICO.loop}<span>Loop</span></button>
+    <button class="tog${st.gesso ? ' on' : ''}" data-p="gesso" title="Campo verde con le linee a gesso, come una lavagna" aria-label="Campo a gesso" aria-pressed="${!!st.gesso}">${ICO.gesso}<span>Gesso</span></button>
     ${proietta ? `<button class="tog" data-p="proietta" title="Campo a tutto schermo per la palestra (F)" aria-label="Proietta">${ICO.proietta}<span>Proietta</span></button>` : ''}
   </div>
   ${st.editor && !proietta ? '<p class="una-fase-msg">Una sola fase: aggiungi «+ Nuova fase» per animare lo schema.</p>' : ''}
@@ -565,6 +575,7 @@ function montaControlli(root, player, getS) {
     else if (a === 'inizio') player.vai(0);
     else if (a === 'indietro') player.passo(-1);
     else if (a === 'avanti') player.passo(1);
+    else if (a === 'gesso') impostaGesso(!st.gesso);
     else if (a === 'loop') { st.loop = !st.loop; b.classList.toggle('on', st.loop); b.setAttribute('aria-pressed', st.loop); }
     else if (a === 'punto') player.vai(+b.dataset.i);
   });
@@ -801,8 +812,10 @@ async function svgImmagine(markup, larghezza) {
   const box = document.createElement('div'); box.innerHTML = markup;
   const svg = box.querySelector('svg'); const [, , w, h] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
   svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  if (st.gesso) svg.classList.add('gesso');
   svg.setAttribute('width', larghezza); svg.setAttribute('height', Math.round(larghezza * h / w));
-  svg.insertAdjacentHTML('afterbegin', `<style>${css}:root{${document.documentElement.style.cssText}}</style>${defs}`);
+  // i colori di config.js prima del foglio di stile, così il campo a gesso li può sostituire
+  svg.insertAdjacentHTML('afterbegin', `<style>:root{${document.documentElement.style.cssText}}${css}</style>${defs}`);
   const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
   try {
     const img = new Image(); img.src = url; await img.decode();
@@ -1514,6 +1527,7 @@ async function vistaLavagna(id) {
         <button class="strum" data-a="annulla" title="Annulla (⌘Z)">↶ Annulla</button>
         <button class="strum" data-a="ripeti" title="Ripeti (⌘⇧Z)">↷ Ripeti</button>
         <button class="strum" data-a="campo" title="Campo intero o metà campo"></button>
+        <button class="strum${st.gesso ? ' on' : ''}" data-a="gesso" title="Campo verde con le linee a gesso" aria-pressed="${!!st.gesso}">Gesso</button>
         <button class="strum" data-a="pulisci" title="Cancella tutti i disegni, le pedine restano">Cancella disegni</button>
         <button class="strum" data-a="posizioni" title="Rimette le 10 pedine e la palla al loro posto">Pedine a posto</button>
         <button class="strum" data-a="schermo" title="Lavagna a tutto schermo">${ICO.proietta}<span>Schermo intero</span></button>
@@ -1631,6 +1645,7 @@ async function vistaLavagna(id) {
     else if (a === 'ripeti') ripristina(futuro, passato);
     else if (a === 'spessore') { spessore = spessore < 0.2 ? 0.22 : spessore < 0.3 ? 0.38 : 0.13; aggiornaBarra(); }
     else if (a === 'tratteggio') { tratteggio = !tratteggio; if (strumento !== 'freccia') strumento = 'freccia'; aggiornaBarra(); }
+    else if (a === 'gesso') impostaGesso(!st.gesso);
     else if (a === 'campo') cambia(() => { L.campo = L.campo === 'intero' ? 'meta' : 'intero'; L.pezzi = L.pezzi.map(p => ({ ...p, p: dentro(p.p) })); });
     else if (a === 'pulisci') { if (L.tratti.length && confirm('Cancellare tutti i disegni di questa lavagna? Le pedine restano. Puoi sempre annullare.')) cambia(() => { L.tratti = []; }); }
     else if (a === 'posizioni') cambia(() => { L.pezzi = pezziIniziali(L.campo); });
@@ -1876,6 +1891,7 @@ async function avvio() {
     avversario: '--c-avv', testoAvversario: '--c-avv-testo', palla: '--c-palla', parquet: '--c-parquet', bordoCampo: '--c-bordo-campo' };
   for (const [k, v] of Object.entries(varsColori)) if (c[k]) rs.setProperty(v, c[k]);
   document.getElementById('nome-squadra').textContent = SQ.nome;
+  impostaGesso(leggiGesso());
   const stemma = document.getElementById('stemma');
   if (!stemma.querySelector('img')) stemma.textContent = SQ.sigla || SQ.nome.split(/\s+/).map(w => w[0]).join('').slice(0, 3);
   // schermata d'avvio con lo stemma: si vede bene solo alla prima apertura, poi sparisce subito
