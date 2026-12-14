@@ -625,3 +625,35 @@ dialog.finestra.finestra-img { width: min(720px, calc(100vw - 24px)); }
 @keyframes arrivo { 0% { stroke-width: .5; stroke: var(--giallo); } 100% { } }
 @keyframes cambio-fase { 0% { color: var(--giallo); transform: scale(1.25); } 100% { transform: none; } }
 .tb-n { display: inline-block; }
+
+/* categorie: colore e simbolo */
+.cat-inattive { --cat: #a87f00; } .cat-sistemi { --cat: var(--blu); } .cat-pressing { --cat: var(--rosso); } .cat-pdm { --cat: #1677b8; } .cat-difesa { --cat: var(--navy); }
+.icona-cat { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+em.cat { font-style: normal; display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; font-size: 12px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase;
+  color: var(--cat); background: color-mix(in srgb, var(--cat) 12%, transparent); padding: 3px 8px 3px 6px; border-radius: 999px; }
+i.cat { font-style: normal; display: inline-grid; place-items: center; width: 1.35em; height: 1.35em; border-radius: 6px; background: var(--cat); color: #fff; font-size: .8em; }
+i.cat-inattive { background: var(--giallo); color: var(--navy); }
+.gruppo h2 i.cat { align-self: center; font-size: 18px; }
+.chip i.cat { font-size: 13px; margin-right: 2px; vertical-align: -2px; }
+.chip.on i.cat { box-shadow: 0 0 0 1.5px #fff; }
+@media (prefers-color-scheme: dark) {
+  .cat-difesa { --cat: #8fa6e8; } .cat-sistemi { --cat: #6f95f2; } .cat-inattive { --cat: var(--giallo); } .cat-pressing { --cat: #ff6a5c; } .cat-pdm { --cat: #5cb8f2; }
+  i.cat-difesa { color: var(--navy); }
+}
+
+/* fascia novità */
+.fascia-novita { margin-top: 22px; color: #fff; border-radius: var(--raggio); padding: 14px 16px 16px; box-shadow: var(--ombra);
+  background: linear-gradient(90deg, rgba(18, 57, 143, .95), rgba(11, 29, 92, 0) 55%), linear-gradient(270deg, rgba(214, 39, 24, .6), rgba(11, 29, 92, 0) 45%), var(--navy); }
+.fascia-novita h2 { font: 700 20px/1 var(--f-titolo); text-transform: uppercase; letter-spacing: .05em; color: var(--giallo); margin: 0 0 10px; }
+.novita-lista { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.novita-voce { flex: 0 0 auto; min-width: 200px; max-width: 280px; display: flex; flex-direction: column; gap: 6px; text-decoration: none; color: var(--testo);
+  background: var(--pannello); border-radius: 8px; padding: 10px 12px; transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+.novita-voce:hover { transform: translateY(-2px); }
+.novita-voce .novita { position: static; align-self: flex-start; box-shadow: none; }
+.novita-voce strong { font: 700 19px/1.05 var(--f-titolo); text-transform: uppercase; }
+
+/* in evidenza: più grandi */
+.gruppo.evidenza .griglia { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
+.gruppo.evidenza .scheda { border-color: color-mix(in srgb, var(--giallo) 75%, var(--bordo)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--giallo) 60%, transparent), var(--ombra); }
+.gruppo.evidenza .scheda-testo strong { font-size: 26px; }
+.gruppo.evidenza h2::before { background: var(--giallo); }

@@ -10,6 +10,15 @@ const CATEGORIE = [
   { id: 'difesa', nome: 'Difesa' },
 ];
 const nomeCat = id => (CATEGORIE.find(c => c.id === id) || { nome: 'Altro' }).nome;
+// un simbolo per categoria (tratti su 24×24)
+const ICONE_CAT = {
+  inattive: '<path d="M6 21V3"/><path d="M6 4h11l-3 4 3 4H6"/>',
+  sistemi: '<circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M8 7l3 9M16 7l-3 9M8.2 6h7.6"/>',
+  pressing: '<path d="M4 12h10M10 7l5 5-5 5"/><path d="M18 5v14"/>',
+  pdm: '<circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/>',
+  difesa: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/>',
+};
+const iconaCat = id => `<svg class="icona-cat" viewBox="0 0 24 24" aria-hidden="true">${ICONE_CAT[id] || ICONE_CAT.sistemi}</svg>`;
 const RUOLI = [['P', 'Portiere'], ['U', 'Ultimo'], ['AS', 'Ala sinistra'], ['AD', 'Ala destra'], ['PV', 'Pivot']];
 const AVV = ['A1', 'A2', 'A3', 'A4', 'A5'];
 const ORDINE = [...RUOLI.map(r => r[0]), ...AVV, 'palla'];
@@ -610,7 +619,7 @@ function vistaLista() {
   const conta = id => st.schemi.filter(s => s.categoria === id).length;
   if (st.filtro !== 'tutte' && !conta(st.filtro)) st.filtro = 'tutte';
   if (!st.editor || st.schemi.length < 2) st.riordina = false;
-  const chip = (id, nome, n) => `<button class="chip${st.filtro === id ? ' on' : ''}" data-filtro="${id}" aria-pressed="${st.filtro === id}">${esc(nome)} <span>${n}</span></button>`;
+  const chip = (id, nome, n) => `<button class="chip${st.filtro === id ? ' on' : ''}" data-filtro="${id}" aria-pressed="${st.filtro === id}">${id !== 'tutte' ? `<i class="cat cat-${id}">${iconaCat(id)}</i>` : ''}${esc(nome)} <span>${n}</span></button>`;
   const catUsate = CATEGORIE.filter(c => conta(c.id));
   app.innerHTML = `<section class="lista${st.riordina ? ' riordino' : ''}">
     <div class="lista-testa">
@@ -631,7 +640,7 @@ function vistaLista() {
     <div class="gruppi"></div>
   </section>`;
   const gruppi = $('.gruppi', app);
-  const meta = (s, conCat) => `<div class="scheda-testo"><strong>${esc(s.titolo)}</strong><span>${conCat ? esc(nomeCat(s.categoria)) + ' · ' : ''}${s.fasi.length} ${s.fasi.length === 1 ? 'fase' : 'fasi'} · ${s.campo === 'meta' ? 'metà campo' : 'campo intero'}</span></div>`;
+  const meta = (s, conCat) => `<div class="scheda-testo"><strong>${esc(s.titolo)}</strong>${conCat ? `<em class="cat cat-${s.categoria}">${iconaCat(s.categoria)}${esc(nomeCat(s.categoria))}</em>` : ''}<span>${s.fasi.length} ${s.fasi.length === 1 ? 'fase' : 'fasi'} · ${s.campo === 'meta' ? 'metà campo' : 'campo intero'}</span></div>`;
   const scheda = (s, conCat, i, n) => st.riordina
     ? `<div class="scheda in-riordino" data-schema="${esc(s.id)}">${anteprimaSVG(s)}${meta(s, conCat)}
         <div class="riordina-tasti"><button class="btn piccolo" data-sposta="-1" ${i === 0 ? 'disabled' : ''}>Prima</button><button class="btn piccolo" data-sposta="1" ${i === n - 1 ? 'disabled' : ''}>Dopo</button></div></div>`
@@ -650,12 +659,15 @@ function vistaLista() {
     // l'ordine è quello scelto dall'allenatore (posizione nel file); gli schemi in evidenza vanno in cima
     const ev = vis.filter(s => s.evidenza), resto = vis.filter(s => !s.evidenza);
     const tutte = st.filtro === 'tutte';
-    let html = ev.length ? `<section class="gruppo evidenza"><h2>In evidenza <span>${ev.length}</span></h2>${griglia(ev, tutte)}</section>` : '';
+    // fascia novità: gli schemi nuovi o aggiornati da quando il giocatore li ha visti
+    const nuovi = tutte && !q ? st.schemi.filter(novita) : [];
+    let html = nuovi.length ? `<section class="fascia-novita" aria-label="Novità"><h2>Novità</h2><div class="novita-lista">${nuovi.map(s => `<a class="novita-voce" href="#/s/${encodeURIComponent(s.id)}"><span class="novita">${novita(s)}</span><strong>${esc(s.titolo)}</strong><em class="cat cat-${s.categoria}">${iconaCat(s.categoria)}${esc(nomeCat(s.categoria))}</em></a>`).join('')}</div></section>` : '';
+    html += ev.length ? `<section class="gruppo evidenza"><h2>In evidenza <span>${ev.length}</span></h2>${griglia(ev, tutte)}</section>` : '';
     if (resto.length) {
       if (vis.length <= 6 || !tutte) html += ev.length ? `<section class="gruppo"><h2>${tutte ? 'Tutti gli altri' : esc(nomeCat(st.filtro))} <span>${resto.length}</span></h2>${griglia(resto, tutte)}</section>` : griglia(resto, tutte);
       else html += CATEGORIE.map(c => {
         const lista = resto.filter(s => s.categoria === c.id);
-        return lista.length ? `<section class="gruppo"><h2>${esc(c.nome)} <span>${lista.length}</span></h2>${griglia(lista, false)}</section>` : '';
+        return lista.length ? `<section class="gruppo"><h2><i class="cat cat-${c.id}">${iconaCat(c.id)}</i>${esc(c.nome)} <span>${lista.length}</span></h2>${griglia(lista, false)}</section>` : '';
       }).join('');
     }
     gruppi.innerHTML = html;
