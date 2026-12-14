@@ -19,11 +19,23 @@
    "Gambera",
    "Cacciola"
   ],
+  "modulo": "121",
+  "quintetti": {
+   "22": {},
+   "31": {},
+   "121": {
+    "P": "Agnello",
+    "U": "Castiglia",
+    "LS": "Maugeri",
+    "LD": "Mangano",
+    "PV": "Gorza"
+   }
+  },
   "quintetto": {
    "P": "Agnello",
    "U": "Castiglia",
-   "AS": "Maugeri",
-   "AD": "Mangano",
+   "LS": "Maugeri",
+   "LD": "Mangano",
    "PV": "Gorza"
   }
  },
@@ -32,6 +44,7 @@
    "id": "nsqdfxwski",
    "titolo": "Angolo 1",
    "categoria": "inattive",
+   "modulo": "121",
    "campo": "meta",
    "descrizione": "",
    "pedine": [
@@ -44,11 +57,11 @@
      "tipo": "noi"
     },
     {
-     "id": "AS",
+     "id": "LS",
      "tipo": "noi"
     },
     {
-     "id": "AD",
+     "id": "LD",
      "tipo": "noi"
     },
     {
@@ -92,11 +105,11 @@
        33.9,
        5.7
       ],
-      "AS": [
+      "LS": [
        39.3,
        -0.6
       ],
-      "AD": [
+      "LD": [
        30,
        16.5
       ],
@@ -131,7 +144,7 @@
      },
      "frecce": [],
      "segni": [],
-     "palla": "AS"
+     "palla": "LS"
     },
     {
      "nota": "",
@@ -144,11 +157,11 @@
        32.4,
        5.3
       ],
-      "AS": [
+      "LS": [
        39.3,
        -0.6
       ],
-      "AD": [
+      "LD": [
        27.3,
        12.6
       ],
@@ -212,7 +225,7 @@
        "a": 0
       }
      ],
-     "palla": "AD"
+     "palla": "LD"
     },
     {
      "nota": "",
@@ -225,11 +238,11 @@
        32.4,
        5.3
       ],
-      "AS": [
+      "LS": [
        39.3,
        -0.6
       ],
-      "AD": [
+      "LD": [
        27.3,
        12.6
       ],
@@ -304,16 +317,18 @@
        "a": 0
       }
      ],
-     "palla": "AD"
+     "palla": "LD"
     }
    ],
+   "aggiornato": "2026-12-14T09:41:27.644Z",
    "nomi": {},
-   "aggiornato": "2026-12-14T09:41:27.644Z"
+   "evidenza": false
   },
   {
    "id": "eizb6q3y2c",
    "titolo": "Angolo 2",
    "categoria": "inattive",
+   "modulo": "121",
    "campo": "meta",
    "descrizione": "",
    "pedine": [
@@ -326,11 +341,11 @@
      "tipo": "noi"
     },
     {
-     "id": "AS",
+     "id": "LS",
      "tipo": "noi"
     },
     {
-     "id": "AD",
+     "id": "LD",
      "tipo": "noi"
     },
     {
@@ -374,11 +389,11 @@
        33,
        7
       ],
-      "AS": [
+      "LS": [
        39.4,
        -0.6
       ],
-      "AD": [
+      "LD": [
        40,
        12.8
       ],
@@ -453,7 +468,7 @@
        "a": 0
       }
      ],
-     "palla": "AS"
+     "palla": "LS"
     },
     {
      "nota": "",
@@ -466,11 +481,11 @@
        33,
        7
       ],
-      "AS": [
+      "LS": [
        39.4,
        -0.6
       ],
-      "AD": [
+      "LD": [
        29.6,
        8.5
       ],
@@ -567,16 +582,18 @@
        "a": 0
       }
      ],
-     "palla": "AD"
+     "palla": "LD"
     }
    ],
+   "aggiornato": "2026-12-14T09:47:58.290Z",
    "nomi": {},
-   "aggiornato": "2026-12-14T09:47:58.290Z"
+   "evidenza": false
   },
   {
    "id": "4vb7j4ap3s",
    "titolo": "schema 1 palla al portiere (sx)",
    "categoria": "pressing",
+   "modulo": "121",
    "campo": "intero",
    "descrizione": "",
    "pedine": [
@@ -589,11 +606,11 @@
      "tipo": "noi"
     },
     {
-     "id": "AS",
+     "id": "LS",
      "tipo": "noi"
     },
     {
-     "id": "AD",
+     "id": "LD",
      "tipo": "noi"
     },
     {
@@ -637,11 +654,11 @@
        7.5,
        3
       ],
-      "AS": [
+      "LS": [
        28,
        3.1
       ],
-      "AD": [
+      "LD": [
        7.3,
        15.7
       ],
@@ -689,11 +706,11 @@
        7.2,
        2.5
       ],
-      "AS": [
+      "LS": [
        26.3,
        3.1
       ],
-      "AD": [
+      "LD": [
        7.4,
        16.3
       ],
@@ -784,11 +801,11 @@
        30.9,
        3.8
       ],
-      "AS": [
+      "LS": [
        13.9,
        3.1
       ],
-      "AD": [
+      "LD": [
        7.4,
        16.3
       ],
@@ -866,13 +883,15 @@
      "palla": "U"
     }
    ],
+   "aggiornato": "2026-12-14T10:01:50.017Z",
    "nomi": {},
-   "aggiornato": "2026-12-14T10:01:50.017Z"
+   "evidenza": false
   },
   {
    "id": "tguejbrkua",
    "titolo": "Schema 50",
    "categoria": "pressing",
+   "modulo": "121",
    "campo": "intero",
    "descrizione": "",
    "pedine": [
@@ -885,11 +904,11 @@
      "tipo": "noi"
     },
     {
-     "id": "AS",
+     "id": "LS",
      "tipo": "noi"
     },
     {
-     "id": "AD",
+     "id": "LD",
      "tipo": "noi"
     },
     {
@@ -933,11 +952,11 @@
        9,
        3.1
       ],
-      "AS": [
+      "LS": [
        20.7,
        9.8
       ],
-      "AD": [
+      "LD": [
        9.1,
        16.7
       ],
@@ -985,11 +1004,11 @@
        9,
        3.1
       ],
-      "AS": [
+      "LS": [
        20.7,
        9.8
       ],
-      "AD": [
+      "LD": [
        9.1,
        16.7
       ],
@@ -1071,11 +1090,11 @@
        9,
        3.1
       ],
-      "AS": [
+      "LS": [
        32.4,
        13.5
       ],
-      "AD": [
+      "LD": [
        9.1,
        16.7
       ],
@@ -1135,11 +1154,11 @@
        9,
        3.1
       ],
-      "AS": [
+      "LS": [
        32.4,
        13.5
       ],
-      "AD": [
+      "LD": [
        9.1,
        16.7
       ],
@@ -1186,11 +1205,13 @@
       }
      ],
      "segni": [],
-     "palla": "AS"
+     "palla": "LS"
     }
    ],
+   "aggiornato": "2026-12-14T10:10:13.098Z",
    "nomi": {},
-   "aggiornato": "2026-12-14T10:10:13.098Z"
+   "evidenza": false
   }
- ]
+ ],
+ "partite": []
 }
