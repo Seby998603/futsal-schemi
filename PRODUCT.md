@@ -14,7 +14,7 @@ web
 Raccogliere in un unico posto gli schemi di gioco della Futsal Gymnica Scordia come sequenze animate, così che ogni giocatore capisca movimenti, passaggi e tiri del proprio ruolo senza bisogno della lavagnetta. Successo = i giocatori arrivano in campo sapendo già cosa fare.
 
 ## Positioning
-Strumento privato della squadra, non un prodotto generico: schemi animati fase per fase con i ruoli del futsal (P, U, AS, AD, PV) e i colori sociali, modificabili dall'allenatore in pochi secondi e consultabili da tutti senza account.
+Strumento privato della squadra, non un prodotto generico: schemi animati fase per fase con i ruoli del futsal (P, U, LS, LD, PV) e i colori sociali, modificabili dall'allenatore in pochi secondi e consultabili da tutti senza account.
 
 ## Operating Context
 - Editor solo in locale: `server.py` su `localhost:5078`, avviato dall'app "Futsal Schemi" sul Desktop; salva `schemi.json` con backup. L'editor appare solo se `/api/stato` risponde.
@@ -24,7 +24,7 @@ Strumento privato della squadra, non un prodotto generico: schemi animati fase p
 
 ## Capabilities and Constraints
 - Schema = sequenza di fasi animate (pedine e palla interpolate) con frecce movimento / passaggio / tiro.
-- Ruoli generici P, U, AS, AD, PV; avversari opzionali A1–A5; metà campo o campo intero per schema; 5 categorie.
+- Ruoli generici P, U, LS, LD, PV; avversari opzionali A1–A5; metà campo o campo intero per schema; 5 categorie.
 - Tecnica: HTML/CSS/JS vanilla senza build (`index.html`, `app.css`, `app.js`, `config.js`). Nome e colori squadra in `config.js`, esposti come variabili CSS.
 - Campo verticale sotto i 760px di larghezza.
 - Lingua: italiano.

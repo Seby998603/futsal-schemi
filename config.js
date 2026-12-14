@@ -8,12 +8,13 @@ window.SQUADRA = {
   // indirizzo dell'app web Google che registra «Ho studiato questo schema» (vuoto = pulsante nascosto)
   studiati: "",
   colori: {
-    giocatore: "#ffffff",       // maglia giocatori di movimento
+    giocatore: "#0b1d5c",       // maglia giocatori di movimento (blu notte dello stemma)
     bordoGiocatore: "#0b1d5c",
-    testoGiocatore: "#0b1d5c",
-    portiere: "#2ea3f2",        // maglia portiere (azzurro)
+    strisceGiocatore: "#d62718", // strisce rosse sul bordo della maglia
+    testoGiocatore: "#ffffff",
+    portiere: "#2ea3f2",        // maglia portiere (azzurro, bordo giallo)
     testoPortiere: "#0b1d5c",
-    avversario: "#d62718",
+    avversario: "#3d4452",      // avversari in grigio scuro: non c'entrano con i nostri colori
     testoAvversario: "#ffffff",
     palla: "#ffd21f",
     parquet: "#d9a066",

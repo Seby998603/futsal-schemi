@@ -1,6 +1,6 @@
 /* Futsal Schemi · direzione "Palazzetto"
    Parquet color miele, protezioni a muro navy, cifre da tabellone.
-   Regola dei colori: azzurro solo portiere, giallo solo palla e passaggi, rosso solo avversari. */
+   Regola dei colori: noi in blu con le strisce rosse, portiere azzurro col bordo giallo, avversari grigi, giallo solo palla e passaggi. */
 
 @font-face { font-family: "Barlow"; font-weight: 400; font-display: swap; src: url("fonts/barlow-400-latin.woff2") format("woff2"); }
 @font-face { font-family: "Barlow"; font-weight: 500; font-display: swap; src: url("fonts/barlow-500-latin.woff2") format("woff2"); }
@@ -24,12 +24,12 @@
   --testata-h: 60px;
 
   /* campo (sovrascritti da config.js) */
-  --c-gioc: #ffffff; --c-gioc-bordo: #0b1d5c; --c-gioc-testo: #0b1d5c;
-  --c-por: #2ea3f2; --c-por-testo: #0b1d5c;
-  --c-avv: #d62718; --c-avv-testo: #ffffff;
+  --c-gioc: #0b1d5c; --c-gioc-bordo: #0b1d5c; --c-gioc-testo: #ffffff; --c-gioc-strisce: #d62718;
+  --c-por: #2ea3f2; --c-por-testo: #0b1d5c; --c-por-bordo: #ffd21f;
+  --c-avv: #3d4452; --c-avv-testo: #ffffff;
   --c-palla: #ffd21f;
   --c-parquet: #d9a066; --c-parquet-venatura: #b97a43; --c-area: #12398f; --c-bordo-campo: #0b1d5c; --c-linee: #ffffff;
-  --c-movimento: #0b1d5c;
+  --c-movimento: #0b1d5c; --c-movimento-avv: #5d6575;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -200,9 +200,10 @@ main:has(.dettaglio), main:has(.editor) { max-width: 1480px; }
 #pat-parquet .listone { fill: var(--c-parquet-venatura); opacity: .32; }
 #pat-parquet .giunto { stroke: var(--c-parquet-venatura); stroke-width: .03; opacity: .9; }
 .pedina .corpo { stroke-width: .16; }
-.pedina.noi .corpo { fill: var(--c-gioc); stroke: var(--c-gioc-bordo); }
+.pedina.noi .corpo { fill: var(--c-gioc); stroke: #ffffff; stroke-width: .13; }
+.pedina.noi .strisce { fill: none; stroke: var(--c-gioc-strisce); stroke-width: .22; stroke-dasharray: .5 .5; }
 .pedina.noi .lbl { fill: var(--c-gioc-testo); }
-.pedina.portiere .corpo { fill: var(--c-por); stroke: #ffffff; stroke-width: .18; }
+.pedina.portiere .corpo { fill: var(--c-por); stroke: var(--c-por-bordo); stroke-width: .2; }
 .pedina.portiere .anello { fill: none; stroke: var(--c-gioc-bordo); stroke-width: .08; }
 .pedina.portiere .lbl { fill: var(--c-por-testo); }
 .pedina.avv .corpo { fill: var(--c-avv); stroke: #ffffff; }
@@ -217,6 +218,7 @@ main:has(.dettaglio), main:has(.editor) { max-width: 1480px; }
 .freccia .tratto, .freccia .fodero { fill: none; stroke-linecap: round; }
 .freccia .tratto { stroke-width: .2; }
 .freccia.movimento .tratto { stroke: var(--c-movimento); stroke-dasharray: .5 .34; }
+.freccia.movimento.loro .tratto { stroke: var(--c-movimento-avv); }
 .freccia.passaggio .fodero { stroke: var(--navy); stroke-width: .38; }
 .freccia.passaggio .tratto { stroke: var(--c-palla); }
 .freccia.tiro .fodero { stroke: var(--navy); stroke-width: .5; }
@@ -264,7 +266,7 @@ textarea:hover, input[name]:hover, select[name]:hover { border-color: var(--tenu
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip.ruolo { font: 700 16px/1 var(--f-titolo); letter-spacing: .03em; min-height: 40px; min-width: 44px; justify-content: center; border-style: dashed; color: var(--tenue); background: transparent; }
 .chip.ruolo.on { border-style: solid; border-width: 2px; background: var(--c-gioc); border-color: var(--c-gioc-bordo); color: var(--c-gioc-testo); }
-.chip.ruolo.por.on { background: var(--c-por); border-color: var(--c-gioc-bordo); color: var(--c-por-testo); }
+.chip.ruolo.por.on { background: var(--c-por); border-color: var(--c-por-bordo); color: var(--c-por-testo); }
 .chip.ruolo.palla.on { background: var(--c-palla); border-color: var(--navy); color: var(--navy); }
 .avv-riga { display: flex; align-items: center; gap: 8px; color: var(--testo); font-weight: 600; }
 .avv-riga span { flex: 1; display: flex; align-items: center; gap: 8px; }
@@ -410,7 +412,8 @@ dialog.finestra::backdrop { background: rgba(7, 13, 20, .55); }
 .interruttore input { width: 18px; height: 18px; accent-color: var(--enfasi); margin: 0; flex: none; }
 .studia .interruttore { margin-top: 6px; }
 .sigla { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: var(--c-gioc); border: 2px solid var(--c-gioc-bordo); color: var(--c-gioc-testo); font: 700 14px/1 var(--f-titolo); flex: none; }
-.sigla.por { background: var(--c-por); color: var(--c-por-testo); }
+.sigla.por { background: var(--c-por); color: var(--c-por-testo); border-color: var(--c-por-bordo); }
+.sigla:not(.por) { border-color: var(--c-gioc-strisce); border-style: dashed; }
 .interpreti { display: flex; flex-direction: column; gap: 6px; }
 .interpreti label { display: flex; align-items: center; gap: 8px; }
 .interpreti input { flex: 1; min-width: 0; }
@@ -659,7 +662,7 @@ i.cat-inattive { background: var(--giallo); color: var(--navy); }
 .gruppo.evidenza h2::before { background: var(--giallo); }
 
 /* campo a gesso: lavagna verde, linee bianche un po' sporche */
-.gesso { --c-parquet: #24493a; --c-parquet-venatura: #2f5a48; --c-area: rgba(255, 255, 255, .07); --c-bordo-campo: #16302a; --c-linee: #f1eee2; --c-movimento: #f1eee2; }
+.gesso { --c-parquet: #24493a; --c-parquet-venatura: #2f5a48; --c-area: rgba(255, 255, 255, .07); --c-bordo-campo: #16302a; --c-linee: #f1eee2; --c-movimento: #f1eee2; --c-movimento-avv: #a3aca7; }
 .gesso #pat-parquet .giunto { opacity: 0; }
 .gesso #pat-parquet .listone { opacity: .14; }
 .gesso .terreno .linee, .gesso .terreno .porte rect { filter: url(#fl-gesso); stroke-width: .14; opacity: .92; }
@@ -809,4 +812,55 @@ button.link { background: none; border: 0; padding: 0; color: inherit; text-deco
   body.proiezione .fase-info { grid-area: info; align-self: start; }
   body.proiezione .fase-nota { max-height: none; }
   body.proiezione .controlli-palco { grid-area: ctrl; }
+}
+
+/* ───────── telefono: barra dei comandi fissa in basso, menu ⋯, ruolo e Condividi ───────── */
+.conta-fase, .controlli .tog.tu, .controlli .tog.altro, .scelta-ruolo { display: none; }
+.condividi-box { position: relative; display: inline-flex; }
+.menu-condividi { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 220px; display: grid; padding: 6px;
+  background: var(--pannello); border: 1px solid var(--bordo); border-radius: var(--raggio); box-shadow: var(--ombra); }
+.menu-condividi button { font: 500 16px var(--f-testo); color: var(--testo); background: none; border: 0; border-radius: 7px; text-align: left; padding: 0 12px; min-height: 44px; cursor: pointer; }
+.menu-condividi button:hover, .menu-condividi button:focus-visible { background: var(--pannello-2); }
+@media (max-width: 759px) {
+  body:not(.proiezione) .dettaglio { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  body:not(.proiezione) .controlli-palco { position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; background: var(--pannello); border-top: 1px solid var(--bordo);
+    box-shadow: 0 -6px 18px -10px rgba(11, 29, 92, .35);
+    padding: 8px max(12px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  body:not(.proiezione) .controlli-palco .controlli { flex-wrap: nowrap; gap: 8px; }
+  body:not(.proiezione) .controlli-palco .pallini { display: none; }
+  body:not(.proiezione) .conta-fase { display: block; font: 700 20px/1 var(--f-titolo); letter-spacing: .03em; min-width: 40px; }
+  body:not(.proiezione) .controlli .tog.tu { display: inline-flex; margin-left: auto; font: 700 15px/1 var(--f-titolo); letter-spacing: .03em; white-space: nowrap; padding: 0 12px; }
+  body:not(.proiezione) .controlli .tog.altro { display: inline-flex; min-width: 44px; justify-content: center; }
+  body:not(.proiezione) .controlli.una-fase .tog.altro { display: none; }
+  body:not(.proiezione) .palco-testa .tabellone { display: none; }
+  /* menu ⋯: velocità, loop, gesso e schermo intero sopra la barra */
+  body:not(.proiezione) .controlli-palco .opzioni { display: none; position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: calc(100% + 8px); margin: 0;
+    flex-direction: column; align-items: stretch; gap: 6px; padding: 8px; min-width: 200px;
+    background: var(--pannello); border: 1px solid var(--bordo); border-radius: var(--raggio); box-shadow: var(--ombra); }
+  body:not(.proiezione) .controlli-palco.apri-opz .controlli:not(.una-fase) .opzioni { display: flex; }
+  body:not(.proiezione) .controlli-palco .opzioni .tog { justify-content: flex-start; min-height: 44px; padding: 0 12px; }
+  body:not(.proiezione) .controlli-palco .opzioni .tog span { display: inline; }
+  body:not(.proiezione) .controlli-palco .opzioni select { min-height: 44px; }
+  /* scelta del ruolo sopra la barra */
+  body:not(.proiezione) .controlli-palco.apri-ruolo .scelta-ruolo { display: block; position: absolute; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); bottom: calc(100% + 8px);
+    padding: 12px; background: var(--pannello); border: 1px solid var(--bordo); border-radius: var(--raggio); box-shadow: var(--ombra); }
+  .scelta-ruolo p { margin: 0 0 8px; font: 700 15px/1 var(--f-titolo); text-transform: uppercase; letter-spacing: .06em; color: var(--tenue); }
+  .scelta-ruolo .chips { flex-wrap: nowrap; }
+  .scelta-ruolo .chip { flex: 1 1 0; min-width: 0; padding: 0 4px; min-height: 44px; justify-content: center; font: 700 17px/1 var(--f-titolo); letter-spacing: .03em; }
+  .scelta-ruolo .chip[data-ruolo=""] { font: 500 15px/1 var(--f-testo); flex-grow: 1.6; }
+  /* il ruolo si sceglie dalla barra: nella colonna resta solo «Mostra i nomi» */
+  .lato .studia h2, .lato .studia .chips { display: none; }
+  .lato .studia .interruttore { margin-top: 0; }
+  /* elenco: due schede per riga, quelle in evidenza restano larghe */
+  .griglia { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .gruppo.evidenza .griglia { grid-template-columns: minmax(0, 1fr); }
+  .griglia .scheda-testo { padding: 8px 10px 10px; gap: 2px; }
+  .griglia .scheda-testo strong { font-size: 17px; overflow-wrap: anywhere; }
+  .griglia .scheda-testo span { font-size: 12px; }
+  .griglia em.cat { font-size: 10.5px; padding: 3px 7px; gap: 4px; max-width: 100%; }
+  .griglia em.cat .icona-cat { width: 11px; height: 11px; }
+  .gruppo.evidenza em.cat { font-size: 12px; }
+  .gruppo.evidenza .scheda-testo { padding: 12px 14px 14px; }
+  .gruppo.evidenza .scheda-testo strong { font-size: 24px; }
+  .gruppo.evidenza .scheda-testo span { font-size: 14px; }
 }

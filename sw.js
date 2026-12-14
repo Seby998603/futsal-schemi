@@ -1,7 +1,7 @@
 'use strict';
 // Funzionamento offline: prima la rete (così si vede sempre l'ultima versione),
 // se la rete manca o è troppo lenta si usa la copia salvata sul telefono.
-const CACHE = 'fgs-schemi-v2';
+const CACHE = 'fgs-schemi-v3';
 const BASE = ['./', 'index.html', 'app.js', 'app.css', 'config.js', 'schemi.json', 'manifest.webmanifest', 'stemma.png', 'icona.png', 'icona-192.png', 'apple-touch-icon.png',
   'fonts/barlow-400-latin.woff2', 'fonts/barlow-500-latin.woff2', 'fonts/barlow-600-latin.woff2',
   'fonts/barlow-condensed-600-latin.woff2', 'fonts/barlow-condensed-700-latin.woff2'];

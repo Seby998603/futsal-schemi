@@ -177,7 +177,7 @@ Spacing: 1 4px, 2 6px, 3 8px, 4 12px, 5 16px, 6 20px, 7 24px, 8 28px
 Radius: kbd 4px, stemma 5px, sm 7px, md 8px, toast 9px, raggio 10px, tondo 50%
 North Star: "Il Palazzetto"
 Rules:
-- The Un Colore, Un Significato Rule. Sul campo l'azzurro è solo il portiere, il giallo solo palla e passaggi, il rosso solo gli avversari.
+- The Un Colore, Un Significato Rule. Sul campo i nostri sono blu notte con il bordo a strisce rosse, il portiere azzurro con il bordo giallo, gli avversari grigio scuro (anche le loro frecce di movimento), il giallo solo palla e passaggi.
 - The Config Rule. I colori di campo (`--c-*`) sono sovrascritti da `config.js` della squadra: i componenti li leggono sempre dalle variabili, mai da valori scritti a mano, tranne i fodero navy e il bianco del tiro che sono parte del vocabolario delle frecce.
 - The Cifre da Tabellone Rule. I numeri sono sempre tabulari (`font-variant-numeric: tabular-nums` sul body) e quelli che contano (fasi, numeri avversari, contatori) vanno in Barlow Condensed 700.
 - The Maiuscolo Solo Condensato Rule. Il maiuscolo appartiene a Barlow Condensed nei titoli.
@@ -190,11 +190,11 @@ Elevation:
 - Cornice Tabellone: inset 0 0 0 2px #1d3550
 - Toast: 0 10px 28px rgba(0,0,0,.3)
 Don't:
-- Don't usare l'azzurro portiere, il giallo palla o il rosso avversario per bottoni, badge, link o stati dell'interfaccia; l'azzurro fuori dal campo resta solo nel filo della testata e nella sigla.
+- Don't usare l'azzurro portiere, il giallo palla o il grigio avversario per bottoni, badge, link o stati dell'interfaccia; l'azzurro fuori dal campo resta solo nel filo della testata e nella sigla.
 - Don't mettere il campo dentro una carta o un riquadro verde come una foto in un articolo: il terreno è parquet con cornice navy.
 - Don't inventare stemmi, foto o loghi della società: il marchio è la sigla FGS tipografica.
 - Don't dare a un pannello un'ombra più profonda di quella del campo.
-- Don't usare il rosso pericolo per gli avversari o il rosso avversario per le azioni distruttive.
+- Don't usare il rosso pericolo per le pedine: il rosso sul campo è solo nelle strisce della nostra maglia.
 - Don't far sembrare modificabile il sito pubblico: comandi d'editor e badge "Allenatore" esistono solo in locale.
 Map: config.js
 Map: fonts/

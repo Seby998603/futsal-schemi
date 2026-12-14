@@ -19,7 +19,11 @@ const ICONE_CAT = {
   difesa: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/>',
 };
 const iconaCat = id => `<svg class="icona-cat" viewBox="0 0 24 24" aria-hidden="true">${ICONE_CAT[id] || ICONE_CAT.sistemi}</svg>`;
-const RUOLI = [['P', 'Portiere'], ['U', 'Ultimo'], ['AS', 'Ala sinistra'], ['AD', 'Ala destra'], ['PV', 'Pivot']];
+const RUOLI = [['P', 'Portiere'], ['U', 'Ultimo'], ['LS', 'Laterale sinistro'], ['LD', 'Laterale destro'], ['PV', 'Pivot']];
+// vecchie sigle (ala sinistra e destra) → laterali: gli schemi salvati prima si aggiornano da soli
+const SIGLA_NUOVA = { AS: 'LS', AD: 'LD' };
+const sigla = id => SIGLA_NUOVA[id] || id;
+const chiaviNuove = o => o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(Object.entries(o).map(([k, v]) => [sigla(k), v])) : {};
 const AVV = ['A1', 'A2', 'A3', 'A4', 'A5'];
 const ORDINE = [...RUOLI.map(r => r[0]), ...AVV, 'palla'];
 const TIPI_FRECCIA = ['movimento', 'passaggio', 'tiro'];
@@ -39,9 +43,9 @@ const piedi = q => [r1(q[0] + OFF_P), r1(q[1] + OFF_P)];
 const BOX = { meta: [18.8, -1.2, 22.9, 22.4], intero: [-1.7, -1.2, 43.4, 22.4] };
 // posizioni di partenza (metri; campo 40×20, si attacca verso destra)
 const POS0 = {
-  meta: { P: [21.4, 10], U: [25, 10], AS: [30, 3.5], AD: [30, 16.5], PV: [36.5, 10], palla: [26.1, 10.7],
+  meta: { P: [21.4, 10], U: [25, 10], LS: [30, 3.5], LD: [30, 16.5], PV: [36.5, 10], palla: [26.1, 10.7],
     A1: [39.2, 10], A2: [35, 6.5], A3: [35, 13.5], A4: [30.5, 8], A5: [30.5, 12] },
-  intero: { P: [1.4, 10], U: [10, 10], AS: [18, 4], AD: [18, 16], PV: [27, 10], palla: [11.1, 10.7],
+  intero: { P: [1.4, 10], U: [10, 10], LS: [18, 4], LD: [18, 16], PV: [27, 10], palla: [11.1, 10.7],
     A1: [38.6, 10], A2: [33, 7], A3: [33, 13], A4: [26, 6.5], A5: [26, 13.5] },
 };
 const ICO = {
@@ -56,6 +60,7 @@ const ICO = {
   proietta: '<svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg>',
   video: '<svg viewBox="0 0 24 24"><path d="M4 6h11a2 2 0 0 1 2 2v1.5l4-2.5v10l-4-2.5V16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/></svg>',
   chiudi: '<svg viewBox="0 0 24 24"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z"/></svg>',
+  altro: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
   condividi: '<svg viewBox="0 0 24 24"><path d="M12 3 7.5 7.5 8.9 8.9 11 6.8V15h2V6.8l2.1 2.1 1.4-1.4zM5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6h-2v6H7v-6z"/></svg>',
   indietroLista: '<svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>',
 };
@@ -91,7 +96,7 @@ const TERRENO = `<g class="terreno">
 
 // ───────────────────────── stato ─────────────────────────
 const RUOLO_KEY = 'fgs-ruolo';
-const leggiRuolo = () => { try { return localStorage.getItem(RUOLO_KEY) || ''; } catch { return ''; } };
+const leggiRuolo = () => { try { return sigla(localStorage.getItem(RUOLO_KEY) || ''); } catch { return ''; } };
 const NOMI_KEY = 'fgs-nomi';
 const CAMPO_KEY = 'fgs-campo';
 const leggiGesso = () => { try { return localStorage.getItem(CAMPO_KEY) === 'gesso'; } catch { return false; } };
@@ -151,20 +156,20 @@ async function apiPost(path, body, keepalive = false) {
 }
 
 function normalizza(s) {
-  const pedine = (Array.isArray(s.pedine) ? s.pedine : []).filter(p => ORDINE.includes(p.id))
+  const pedine = (Array.isArray(s.pedine) ? s.pedine : []).map(p => ({ ...p, id: sigla(p?.id) })).filter(p => ORDINE.includes(p.id))
     .map(p => ({ id: p.id, tipo: p.id === 'palla' ? 'palla' : AVV.includes(p.id) ? 'avv' : 'noi' }));
   const fasi = (Array.isArray(s.fasi) && s.fasi.length ? s.fasi : [{}]).map(f => ({
     nota: String(f.nota || ''),
-    pos: f.pos && typeof f.pos === 'object' ? f.pos : {},
+    pos: chiaviNuove(f.pos),
     frecce: (Array.isArray(f.frecce) ? f.frecce : []).filter(x => TIPI_FRECCIA.includes(x.tipo) && Array.isArray(x.da) && Array.isArray(x.a))
       .map(x => Array.isArray(x.c) ? x : (({ c, ...r }) => r)(x)),
     segni: (Array.isArray(f.segni) ? f.segni : []).filter(g => g && ((g.tipo === 'zona' && [g.x, g.y, g.w, g.h].every(Number.isFinite)) || (g.tipo === 'testo' && Array.isArray(g.p) && g.t) || (g.tipo === 'blocco' && Array.isArray(g.p) && Number.isFinite(g.a)))),
-    ...(ORDINE.includes(f.palla) && f.palla !== 'palla' ? { palla: f.palla } : {}),
+    ...(ORDINE.includes(sigla(f.palla)) && f.palla !== 'palla' ? { palla: sigla(f.palla) } : {}),
     ...(linkVideo(f.video) ? { video: linkVideo(f.video) } : {}),
   }));
   return { id: String(s.id || uid()), titolo: String(s.titolo || 'Senza titolo'), categoria: CATEGORIE.some(c => c.id === s.categoria) ? s.categoria : 'inattive',
     campo: s.campo === 'intero' ? 'intero' : 'meta', descrizione: String(s.descrizione || ''), pedine: ordinaPedine(pedine), fasi, aggiornato: s.aggiornato || '',
-    nomi: Object.fromEntries(RUOLI.map(([r]) => [r, String(s.nomi?.[r] || '').trim().slice(0, 30)]).filter(([, n]) => n)), evidenza: s.evidenza === true,
+    nomi: Object.fromEntries(RUOLI.map(([r]) => [r, String(chiaviNuove(s.nomi)[r] || '').trim().slice(0, 30)]).filter(([, n]) => n)), evidenza: s.evidenza === true,
     ...(linkVideo(s.video) ? { video: linkVideo(s.video) } : {}) };
 }
 // video: link a YouTube o Google Drive (solo indirizzi https)
@@ -200,7 +205,8 @@ function apriVideo(url, titolo) {
 function normalizzaRosa(r) {
   const giocatori = [...new Set((Array.isArray(r?.giocatori) ? r.giocatori : []).map(g => String(g || '').trim()).filter(Boolean))].slice(0, 60);
   const quintetto = {};
-  for (const [ruolo] of RUOLI) { const n = String(r?.quintetto?.[ruolo] || '').trim(); if (n) quintetto[ruolo] = n.slice(0, 30); }
+  const q = chiaviNuove(r?.quintetto);
+  for (const [ruolo] of RUOLI) { const n = String(q[ruolo] || '').trim(); if (n) quintetto[ruolo] = n.slice(0, 30); }
   return { giocatori, quintetto };
 }
 // nomi sotto le pedine: quintetto base della Rosa, sostituito dagli interpreti scelti nello schema
@@ -230,7 +236,7 @@ function normPartita(p) {
     data: /^\d{4}-\d{2}-\d{2}$/.test(p?.data) ? p.data : '', ora: /^\d{2}:\d{2}$/.test(p?.ora) ? p.ora : '', ritrovo: /^\d{2}:\d{2}$/.test(p?.ritrovo) ? p.ritrovo : '',
     luogo: testo(p?.luogo, 80), convocati: nomi(p?.convocati).slice(0, 25),
     quintetti: (Array.isArray(p?.quintetti) ? p.quintetti : []).slice(0, 4).map((q, i) => ({ nome: testo(q?.nome, 30) || `Quintetto ${i + 1}`,
-      ruoli: Object.fromEntries(RUOLI.map(([r]) => [r, testo(q?.ruoli?.[r], 30)]).filter(([, n]) => n)) })),
+      ruoli: Object.fromEntries(RUOLI.map(([r]) => [r, testo(chiaviNuove(q?.ruoli)[r], 30)]).filter(([, n]) => n)) })),
     schemi: (Array.isArray(p?.schemi) ? p.schemi : []).map(String), note: testo(p?.note, 1500), aggiornato: p?.aggiornato || '' };
 }
 const fmtGiorno = d => d ? new Date(d + 'T12:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }) : '';
@@ -473,9 +479,19 @@ function pedineMarkup(s, pos, vert, k = 1, nomi = null) {
     const cls = p.tipo === 'avv' ? 'avv' : p.id === 'P' ? 'noi portiere' : 'noi';
     const lbl = p.tipo === 'avv' ? p.id.slice(1) : p.id;
     const anello = p.id === 'P' ? `<circle class="anello" r="${R_PED + 0.13}"/>` : '';
+    const strisce = p.tipo === 'noi' && p.id !== 'P' ? STRISCE : '';
     const nome = nomi?.[p.id] ? `<text class="nome" transform="${vert ? 'rotate(90) ' : ''}translate(0 ${R_PED + 0.62})">${esc(nomi[p.id])}</text>` : '';
-    return `<g class="pedina ${cls}" data-id="${p.id}" transform="${tr}">${anello}<circle class="corpo" r="${R_PED}"/><text class="lbl${lbl.length > 1 ? ' due' : ''}"${rot}>${lbl}</text>${nome}</g>`;
+    return `<g class="pedina ${cls}" data-id="${p.id}" transform="${tr}">${anello}<circle class="corpo" r="${R_PED}"/>${strisce}<text class="lbl${lbl.length > 1 ? ' due' : ''}"${rot}>${lbl}</text>${nome}</g>`;
   }).join('');
+}
+// bordo della maglia a strisce blu e rosse, dentro un filo chiaro che la stacca dal campo
+const STRISCE = `<circle class="strisce" r="${R_PED - 0.11}" pathLength="12"/>`;
+// chi parte da dove inizia la freccia: per colorare il movimento dei nostri e degli avversari
+function chiParte(f, pos, k = 1) {
+  if (!pos) return null;
+  let best = null, dmin = R_PED * k * 1.6;
+  for (const [id, q] of Object.entries(pos)) { if (id === 'palla') continue; const d = dist(q, f.da); if (d < dmin) { dmin = d; best = id; } }
+  return best;
 }
 // accorcia le frecce che partono o arrivano su una pedina, così la punta resta visibile
 function accorcia(f, pos, k = 1) {
@@ -500,7 +516,8 @@ function frecceMarkup(frecce = [], hit = false, pos = null, k = 1) {
     const fodero = f.tipo !== 'movimento' ? `<path class="fodero" d="${d}"/>` : '';
     const m = meta(f0);
     const extra = hit ? `<path class="hit" d="${dFreccia(f0)}"/><circle class="maniglia${f0.c ? ' curva' : ''}" data-i="${i}" cx="${r1(m[0] * 10) / 10}" cy="${r1(m[1] * 10) / 10}" r=".36"><title>Trascina per curvare · doppio clic per raddrizzare</title></circle>` : '';
-    return `<g class="freccia ${f.tipo}" data-i="${i}">${fodero}<path class="tratto" d="${d}" marker-end="url(#mk-${f.tipo})"/>${extra}</g>`;
+    const loro = f.tipo === 'movimento' && AVV.includes(chiParte(f0, pos, k));
+    return `<g class="freccia ${f.tipo}${loro ? ' loro' : ''}" data-i="${i}">${fodero}<path class="tratto" d="${d}" marker-end="url(#mk-${f.tipo}${loro ? '-avv' : ''})"/>${extra}</g>`;
   }).join('');
 }
 const rettangolo = (p, q) => ({ tipo: 'zona', x: r1(Math.min(p[0], q[0])), y: r1(Math.min(p[1], q[1])), w: r1(Math.abs(p[0] - q[0])), h: r1(Math.abs(p[1] - q[1])) });
@@ -803,13 +820,16 @@ const controlliMarkup = (proietta = false) => `<div class="controlli">
     <button class="tondo grande" data-p="play" title="Play / pausa (spazio)" aria-label="Play">${ICO.play}</button>
     <button class="tondo" data-p="avanti" title="Fase successiva (→)" aria-label="Fase successiva">${ICO.avanti}</button>
   </div>
+  ${proietta ? '<span class="conta-fase" aria-hidden="true"></span>' : ''}
   <div class="pallini" role="group" aria-label="Fasi"></div>
+  ${proietta ? '<button class="tog tu" data-a="tu" aria-expanded="false" aria-label="Evidenzia il tuo ruolo">Tutti</button>' : ''}
   <div class="opzioni">
     <select data-p="vel" aria-label="Velocità"><option value="0.5">0.5×</option><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
     <button class="tog" data-p="loop" title="Ripeti in loop" aria-label="Loop" aria-pressed="false">${ICO.loop}<span>Loop</span></button>
     <button class="tog${st.gesso ? ' on' : ''}" data-p="gesso" title="Campo verde con le linee a gesso, come una lavagna" aria-label="Campo a gesso" aria-pressed="${!!st.gesso}">${ICO.gesso}<span>Gesso</span></button>
     ${proietta ? `<button class="tog" data-p="proietta" title="Campo a tutto schermo per la palestra (F)" aria-label="Proietta">${ICO.proietta}<span>Proietta</span></button>` : ''}
   </div>
+  ${proietta ? `<button class="tog altro" data-a="altro" aria-expanded="false" aria-label="Velocità, loop, gesso e schermo intero">${ICO.altro}</button>` : ''}
   ${st.editor && !proietta ? '<p class="una-fase-msg">Una sola fase: aggiungi «+ Nuova fase» per animare lo schema.</p>' : ''}
 </div>`;
 
@@ -1202,12 +1222,19 @@ function vistaSchema(id, faseIniz = 1) {
   document.title = `${s.titolo} · ${SQ.nome}`;
   if (st.visti) { st.visti[s.id] = s.aggiornato || ''; scriviVisti(); }
   const n = s.fasi.length, due = k => String(k).padStart(2, '0'), nomi = nomiDi(s);
+  const chipsRuoli = `<button class="chip" data-ruolo="" aria-pressed="false">Tutti</button>
+        ${RUOLI.filter(([r]) => s.pedine.some(p => p.id === r)).map(([r, nome]) => `<button class="chip" data-ruolo="${r}" title="${esc(nome)}${nomi[r] ? ' – ' + esc(nomi[r]) : ''}" aria-pressed="false">${r}</button>`).join('')}`;
   app.innerHTML = `<section class="dettaglio">
     <div class="barra"><a class="btn ghost" href="#/">${ICO.indietroLista}Schemi</a><div class="spazio"></div>
       <button class="btn ghost solo-normale solo-largo" data-a="stampa" title="Stampa o salva in PDF tutte le fasi">Stampa</button>
       ${s.video ? `<button class="btn ghost solo-normale" data-a="video" title="Guarda il video dello schema">${ICO.video}Video</button>` : ''}
-      <button class="btn ghost solo-normale" data-a="immagine" title="Immagine di tutte le fasi, da mandare su WhatsApp">Immagine</button>
-      <button class="btn ghost solo-normale" data-a="condividi">${ICO.condividi}Condividi</button>
+      <button class="btn ghost solo-normale solo-largo" data-a="immagine" title="Immagine di tutte le fasi, da mandare su WhatsApp">Immagine</button>
+      <span class="condividi-box"><button class="btn ghost solo-normale" data-a="condividi" aria-haspopup="true">${ICO.condividi}Condividi</button>
+        <span class="menu-condividi" role="menu" hidden>
+          <button role="menuitem" data-m="immagine">Immagine per WhatsApp</button>
+          <button role="menuitem" data-m="link">Link allo schema</button>
+          <button role="menuitem" data-m="stampa">Stampa o PDF</button>
+        </span></span>
       ${st.editor ? `<a class="btn ghost solo-normale solo-largo" href="#/copia/${encodeURIComponent(s.id)}">Duplica</a><a class="btn primario solo-normale" href="#/m/${encodeURIComponent(s.id)}">Modifica</a>` : ''}</div>
     <div class="palco${n > 1 ? ' con-fasi' : ''}">
       <header class="palco-testa"><div><h1>${esc(s.titolo)}</h1><span class="categoria">${esc(nomeCat(s.categoria))} · ${s.campo === 'meta' ? 'metà campo' : 'campo intero'}</span></div>
@@ -1215,13 +1242,11 @@ function vistaSchema(id, faseIniz = 1) {
         <div class="tabellone" aria-hidden="true"><small>Fase</small><span class="tb-n">01</span><span class="sep-t">/</span><span>${due(n)}</span></div></header>
       <div class="campo-host"></div>
       <div class="fase-info" aria-live="polite"><span class="fase-n"></span><p class="fase-nota"></p><button class="btn piccolo video-fase" data-a="video-fase" hidden>${ICO.video}Video della fase</button></div>
-      <div class="controlli-palco">${controlliMarkup(true)}</div>
+      <div class="controlli-palco">${controlliMarkup(true)}
+        <div class="scelta-ruolo" role="group" aria-label="Evidenzia il tuo ruolo"><p>Evidenzia il tuo ruolo</p><div class="chips">${chipsRuoli}</div></div></div>
     </div>
     <aside class="lato${n > 1 ? ' con-fasi' : ''}">
-      <div class="studia"><h2>Studia il tuo ruolo</h2><div class="chips" role="group" aria-label="Evidenzia un ruolo">
-        <button class="chip" data-ruolo="" aria-pressed="false">Tutti</button>
-        ${RUOLI.filter(([r]) => s.pedine.some(p => p.id === r)).map(([r, nome]) => `<button class="chip" data-ruolo="${r}" title="${esc(nome)}${nomi[r] ? ' – ' + esc(nomi[r]) : ''}" aria-pressed="false">${r}</button>`).join('')}
-      </div>${Object.keys(nomi).length ? `<label class="interruttore"><input type="checkbox" name="mostra-nomi"${st.nomiOn ? ' checked' : ''}> Mostra i nomi sotto le pedine</label>` : ''}</div>
+      <div class="studia"><h2>Studia il tuo ruolo</h2><div class="chips" role="group" aria-label="Evidenzia un ruolo">${chipsRuoli}</div>${Object.keys(nomi).length ? `<label class="interruttore"><input type="checkbox" name="mostra-nomi"${st.nomiOn ? ' checked' : ''}> Mostra i nomi sotto le pedine</label>` : ''}</div>
       ${s.descrizione ? `<p class="desc">${esc(s.descrizione).replace(/\n/g, '<br>')}</p>` : ''}
       ${pannelloStudiato(s)}
       ${n > 1 ? `<div class="elenco-fasi"><h2>Fasi</h2>${s.fasi.map((f, k) => `<button class="fase-voce" data-fase="${k}"><b>${k + 1}</b><span>${esc(f.nota) || 'Fase ' + (k + 1)}</span></button>`).join('')}</div>` : ''}
@@ -1280,6 +1305,7 @@ function vistaSchema(id, faseIniz = 1) {
   const player = creaPlayer(campo, () => s, (i, c) => {
     agg?.(i, c);
     $('.fase-n', app).textContent = `Fase ${i + 1} di ${n}`;
+    $('.conta-fase', app).textContent = `${i + 1}/${n}`;
     const tb = $('.tb-n', app);
     if (tb.textContent !== due(i + 1)) { tb.textContent = due(i + 1); const tab = $('.tabellone', app); tab.classList.remove('cambio'); void tab.offsetWidth; tab.classList.add('cambio'); }
     const nota = $('.fase-nota', app), t = s.fasi[i].nota;
@@ -1293,13 +1319,29 @@ function vistaSchema(id, faseIniz = 1) {
     if (location.hash !== h) { history.replaceState(null, '', h); hashPrec = location.hash; }
   });
   agg = montaControlli(app, player, () => s);
+  // telefono: menu «⋯» (velocità, loop, gesso, schermo intero), scelta del ruolo e menu Condividi
+  const palcoC = $('.controlli-palco', app), menuC = $('.menu-condividi', app);
+  const chiudiMenu = () => {
+    palcoC.classList.toggle('apri-opz', false); palcoC.classList.toggle('apri-ruolo', false); menuC.hidden = true;
+    $$('[aria-expanded]', palcoC).forEach(x => x.setAttribute('aria-expanded', 'false'));
+  };
+  palcoC.addEventListener('click', e => {
+    const b = e.target.closest('[data-a=altro], [data-a=tu]');
+    if (!b) { if (e.target.closest('.opzioni [data-p=proietta]')) chiudiMenu(); return; }
+    const cls = b.dataset.a === 'altro' ? 'apri-opz' : 'apri-ruolo', on = !palcoC.classList.contains(cls);
+    chiudiMenu(); palcoC.classList.toggle(cls, on); b.setAttribute('aria-expanded', on);
+  });
+  const fuoriMenu = e => { if (!e.target.closest('.controlli-palco, .condividi-box')) chiudiMenu(); };
+  document.addEventListener('click', fuoriMenu);
   const ruoli = $$('[data-ruolo]', app);
   const studia = r => {
     if (r && !s.pedine.some(p => p.id === r)) r = '';
     ruoli.forEach(b => { const on = b.dataset.ruolo === r; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    $('[data-a=tu]', app).textContent = r ? `Tu: ${r}` : 'Tutti';
     campo.evidenzia(r);
   };
   ruoli.forEach(b => b.addEventListener('click', () => {
+    chiudiMenu();
     st.ruolo = b.dataset.ruolo; try { localStorage.setItem(RUOLO_KEY, st.ruolo); } catch { /* memoria non disponibile */ }
     studia(st.ruolo);
   }));
@@ -1328,18 +1370,28 @@ function vistaSchema(id, faseIniz = 1) {
   };
   document.addEventListener('keydown', tastiExtra);
 
-  $('[data-a=condividi]', app).addEventListener('click', async () => {
+  const condividiLink = async () => {
     const url = location.href;
     try {
       const testo = `Schema: ${s.titolo}${player.fase > 0 ? ` – fase ${player.fase + 1}` : ''}`;
       if (navigator.share) await navigator.share({ title: s.titolo, text: testo, url });
       else { await navigator.clipboard.writeText(url); toast(player.fase > 0 ? `Link alla fase ${player.fase + 1} copiato: incollalo nel gruppo della squadra` : 'Link copiato: incollalo nel gruppo della squadra'); }
     } catch { /* condivisione annullata */ }
+  };
+  // sul telefono «Condividi» raccoglie immagine, link e stampa; sul computer quelli hanno il loro pulsante
+  $('[data-a=condividi]', app).addEventListener('click', () => {
+    if (innerWidth > 759) { condividiLink(); return; }
+    const apri = menuC.hidden; chiudiMenu(); menuC.hidden = !apri;
+  });
+  menuC.addEventListener('click', e => {
+    const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return;
+    chiudiMenu();
+    if (m === 'link') condividiLink(); else $(`[data-a=${m}]`, app).click();
   });
   const viaTasti = tastiPlayer(player);
   pulisci = () => {
     player.distruggi(); campo.distruggi(); viaTasti(); ro.disconnect();
-    document.removeEventListener('keydown', tastiExtra); document.removeEventListener('fullscreenchange', fsCambio);
+    document.removeEventListener('keydown', tastiExtra); document.removeEventListener('fullscreenchange', fsCambio); document.removeEventListener('click', fuoriMenu);
     if (document.body.classList.contains('proiezione')) { document.body.classList.remove('proiezione'); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
   };
 }
@@ -1387,7 +1439,7 @@ function vistaEditor(id, copia = false) {
               <button class="btn piccolo ghost" data-a="fase-dx" title="Scambia questa fase con la successiva">Sposta dopo</button>
               <button class="btn piccolo ghost pericolo" data-a="elimina-fase">Elimina fase</button>
             </div></div>
-          <textarea class="nota" rows="2" placeholder="Cosa succede in questa fase? (es. «PV fa blocco sul primo palo, AS taglia sul secondo»)"></textarea>
+          <textarea class="nota" rows="2" placeholder="Cosa succede in questa fase? (es. «PV fa blocco sul primo palo, LS taglia sul secondo»)"></textarea>
           <input class="video-fase-ed" type="url" inputmode="url" placeholder="Video di questa fase: link YouTube o Google Drive (facoltativo)" aria-label="Link al video di questa fase">
         </div>
       </div>
@@ -1772,7 +1824,7 @@ function pezziIniziali(campo) {
 const nuovaLavagna = (n = 1) => ({ id: uid(), titolo: 'Lavagna ' + n, campo: 'intero', aggiornato: new Date().toISOString(), pezzi: pezziIniziali('intero'), tratti: [] });
 function normLavagna(l) {
   return { id: String(l.id || uid()), titolo: String(l.titolo || 'Lavagna'), campo: l.campo === 'meta' ? 'meta' : 'intero', aggiornato: l.aggiornato || '',
-    pezzi: Array.isArray(l.pezzi) ? l.pezzi.filter(p => p && Array.isArray(p.p)) : [], tratti: Array.isArray(l.tratti) ? l.tratti.filter(t => t && t.tipo) : [] };
+    pezzi: Array.isArray(l.pezzi) ? l.pezzi.filter(p => p && Array.isArray(p.p)).map(p => ({ ...p, lbl: sigla(p.lbl) })) : [], tratti: Array.isArray(l.tratti) ? l.tratti.filter(t => t && t.tipo) : [] };
 }
 const ptsD = pts => pts.length === 1 ? `M${pts[0][0]} ${pts[0][1]}h.01` : 'M' + pts.map(q => `${q[0]} ${q[1]}`).join('L');
 function trattiMarkup(tratti, vert = false) {
@@ -1796,8 +1848,9 @@ function pezziMarkup(pezzi, vert = false, nomi = null) {
     if (p.tipo === 'palla') return `<g class="pedina palla lav-pezzo" data-p="${i}" transform="${tr}"><circle class="corpo" r="${R_PALLA}"/><path class="cuciture" d="M-.42 0H.42M0 -.42V.42"/></g>`;
     if (p.tipo === 'cono') return `<g class="lav-cono lav-pezzo" data-p="${i}" transform="${tr}${vert ? ' rotate(90)' : ''}"><path d="M0 -.62L.55 .45H-.55Z"/><rect x="-.7" y=".38" width="1.4" height=".2" rx=".08"/></g>`;
     const cls = p.tipo === 'avv' ? 'avv' : p.tipo === 'por' ? 'noi portiere' : 'noi';
+    const strisce = p.tipo === 'noi' ? STRISCE : '';
     const anello = p.tipo === 'por' ? `<circle class="anello" r="${R_PED + 0.13}"/>` : '';
-    return `<g class="pedina ${cls} lav-pezzo" data-p="${i}" transform="${tr}">${anello}<circle class="corpo" r="${R_PED}"/><text class="lbl${String(p.lbl).length > 1 ? ' due' : ''}"${vert ? ' transform="rotate(90)"' : ''}>${esc(p.lbl)}</text>${p.tipo !== 'avv' && nomi?.[p.lbl] ? `<text class="nome" transform="${vert ? 'rotate(90) ' : ''}translate(0 ${R_PED + 0.62})">${esc(nomi[p.lbl])}</text>` : ''}</g>`;
+    return `<g class="pedina ${cls} lav-pezzo" data-p="${i}" transform="${tr}">${anello}<circle class="corpo" r="${R_PED}"/>${strisce}<text class="lbl${String(p.lbl).length > 1 ? ' due' : ''}"${vert ? ' transform="rotate(90)"' : ''}>${esc(p.lbl)}</text>${p.tipo !== 'avv' && nomi?.[p.lbl] ? `<text class="nome" transform="${vert ? 'rotate(90) ' : ''}translate(0 ${R_PED + 0.62})">${esc(nomi[p.lbl])}</text>` : ''}</g>`;
   }).join('');
 }
 
@@ -1863,7 +1916,7 @@ async function vistaLavagna(id) {
         <button class="strum" data-a="posizioni" title="Rimette le 10 pedine e la palla al loro posto">Pedine a posto</button>
         <button class="strum" data-a="schermo" title="Lavagna a tutto schermo">${ICO.proietta}<span>Schermo intero</span></button>
         <button class="strum" data-a="immagine" title="Salva o manda la lavagna come immagine (WhatsApp)">Immagine</button>
-        ${Object.keys(st.rosa.quintetto).length ? `<button class="strum" data-a="nomi" title="Nomi del quintetto della Rosa sotto le pedine P, U, AS, AD, PV">Nomi</button>` : ''}
+        ${Object.keys(st.rosa.quintetto).length ? `<button class="strum" data-a="nomi" title="Nomi del quintetto della Rosa sotto le pedine P, U, LS, LD, PV">Nomi</button>` : ''}
         ${st.editor ? `<button class="strum" data-a="a-schema" title="Crea uno schema nuovo partendo da questa lavagna">Crea schema</button>` : ''}
       </div>
     </div></div>
@@ -2406,7 +2459,7 @@ async function finestraTelefono() {
 async function avvio() {
   const c = SQ.colori || {}, rs = document.documentElement.style;
   const varsColori = { giocatore: '--c-gioc', bordoGiocatore: '--c-gioc-bordo', testoGiocatore: '--c-gioc-testo', portiere: '--c-por', testoPortiere: '--c-por-testo',
-    avversario: '--c-avv', testoAvversario: '--c-avv-testo', palla: '--c-palla', parquet: '--c-parquet', bordoCampo: '--c-bordo-campo' };
+    strisceGiocatore: '--c-gioc-strisce', avversario: '--c-avv', testoAvversario: '--c-avv-testo', palla: '--c-palla', parquet: '--c-parquet', bordoCampo: '--c-bordo-campo' };
   for (const [k, v] of Object.entries(varsColori)) if (c[k]) rs.setProperty(v, c[k]);
   document.getElementById('nome-squadra').textContent = SQ.nome;
   impostaGesso(leggiGesso());
