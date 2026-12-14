@@ -337,7 +337,7 @@ async function finestraAccessoSito() {
     <h2>Allenatore dal sito</h2>
     <p class="tenue">${attivo ? '<strong>Attivo.</strong> Puoi cambiare la password o la chiave qui sotto.' : 'Non ancora attivo.'} Chi apre il sito sceglie «Giocatore» (solo guardare) o «Allenatore» (con questa password: crea, modifica e pubblica come te).</p>
     <ol class="passi-telefono">
-      <li>Apri <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → nuova chiave (fine-grained token)</a>.</li>
+      <li>Apri <a href="https://github.com/settings/personal-access-tokens/new?name=Futsal+Schemi+allenatore&description=Pubblicazione+degli+schemi+dal+sito&target_name=${encodeURIComponent(SQ.repo.split('/')[0])}&expires_in=365&contents=write" target="_blank" rel="noopener">GitHub → nuova chiave (fine-grained token)</a>.</li>
       <li>Nome: <b>Futsal Schemi allenatore</b>. Scadenza: quella che preferisci (alla scadenza la rifai qui).</li>
       <li>Repository access: <b>Only select repositories</b> → <b>${esc(SQ.repo.split('/')[1] || SQ.repo)}</b>.</li>
       <li>Permissions → Repository permissions → <b>Contents: Read and write</b>.</li>
