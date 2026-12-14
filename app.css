@@ -570,7 +570,7 @@ dialog.finestra.finestra-img { width: min(720px, calc(100vw - 24px)); }
 .avv-voce strong { font: 700 19px/1.1 var(--f-titolo); text-transform: uppercase; }
 .avv-voce .tenue { font-size: 13px; }
 .avv-voce.att, .avv-voce:hover { border-color: var(--enfasi); }
-.avv-voce.att { box-shadow: inset 3px 0 0 var(--enfasi); }
+.avv-voce.att { background: var(--pannello-2); }
 .avv-scheda { display: grid; gap: 14px; background: var(--pannello); border: 1px solid var(--bordo); border-radius: var(--raggio); padding: 18px; }
 .avv-vuota { min-height: 200px; place-items: center; }
 .avv-testa { display: flex; align-items: center; gap: 10px; }
