@@ -281,8 +281,8 @@ body.proiezione { overflow: hidden; }
 body.proiezione .testata { display: none; }
 body.proiezione main { max-width: none; padding: 0; }
 body.proiezione .dettaglio { position: fixed; inset: 0; z-index: 40; height: auto; background: var(--navy); color: #fff; padding: 20px 28px; gap: 16px 32px;
-  grid-template-columns: minmax(0, var(--palco-w, 1fr)) minmax(300px, 380px); --testo: #fff; --tenue: #a9c4de; --bordo: #2a4a6a; --pannello: #163a5c; --pannello-2: #1b4066;
-  --enfasi: #fff; --enfasi-hover: #dce8f3; --enfasi-testo: #0b1d5c; color-scheme: dark; }
+  grid-template-columns: minmax(0, var(--palco-w, 1fr)) minmax(300px, 380px); --testo: #fff; --tenue: #c3cde8; --bordo: #2b4590; --pannello: #13265e; --pannello-2: #1a3175;
+  --enfasi: #ffd21f; --enfasi-hover: #ffe066; --enfasi-testo: #0b1d5c; color-scheme: dark; }
 body.proiezione .dettaglio { grid-template-rows: minmax(0, 1fr); }
 body.proiezione .dettaglio > .barra { display: none; }
 body.proiezione .palco-testa { align-items: center; }
@@ -666,3 +666,18 @@ i.cat-inattive { background: var(--giallo); color: var(--navy); }
 .gesso .terreno .area { stroke: none; }
 .gesso .freccia.passaggio .fodero, .gesso .freccia.tiro .fodero { stroke: #0c1f19; }
 .gesso .mini { background: #16302a; }
+
+/* proiezione: più contrasto e tratti più spessi per il proiettore o la TV */
+body.proiezione .dettaglio { background: radial-gradient(80% 60% at 0% 0%, rgba(18, 57, 143, .55), transparent 70%), radial-gradient(60% 50% at 100% 100%, rgba(214, 39, 24, .3), transparent 70%), #071440; }
+body.proiezione .terreno .linee { stroke-width: .16; }
+body.proiezione .campo .freccia .tratto { stroke-width: .36; }
+body.proiezione .campo .freccia.passaggio .fodero { stroke-width: .62; }
+body.proiezione .campo .freccia.tiro .fodero { stroke-width: .74; }
+body.proiezione .campo .freccia.tiro .tratto { stroke-width: .4; }
+body.proiezione .pedina .corpo { stroke-width: .2; }
+body.proiezione .pedina { filter: drop-shadow(0 .12px .2px rgba(0, 0, 0, .6)); }
+body.proiezione .fase-voce.att { background: var(--giallo); color: var(--navy); border-color: var(--giallo); }
+body.proiezione .fase-voce.att span { color: var(--navy); }
+body.proiezione .fase-nota { color: #fff; font-weight: 500; }
+body.proiezione .scia { stroke-width: .7; }
+body.proiezione .fase-voce.att b { color: var(--navy); }

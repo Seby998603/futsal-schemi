@@ -301,6 +301,8 @@ class Campo {
     this.svg.classList.toggle('intero', this.s.campo === 'intero');
     // pedine più grandi quando il campo intero sta in verticale sul telefono
     this.k = this.vert && this.s.campo === 'intero' ? 1.3 : this.vert ? 1.1 : 1;
+    // in proiezione pedine più grandi: si devono leggere dal fondo della palestra
+    if (!this.edit && document.body.classList.contains('proiezione')) this.k *= 1.12;
     this.host.style.setProperty('--ar', this.vert ? w / h : h / w);
   }
   mostra(pos, frecce, fv = true, segni = []) {
@@ -991,7 +993,7 @@ function vistaSchema(id, faseIniz = 1) {
       if (on && !document.fullscreenElement) await document.documentElement.requestFullscreen?.();
       if (!on && document.fullscreenElement) await document.exitFullscreen();
     } catch { /* schermo intero non disponibile: resta la vista a pagina piena */ }
-    campo._rs();
+    campo.vert = campo.calcVert(); campo.layout(); campo.ridisegna();
   };
   const fsCambio = () => { if (!document.fullscreenElement && document.body.classList.contains('proiezione')) proietta(false); };
   document.addEventListener('fullscreenchange', fsCambio);
