@@ -125,7 +125,7 @@ const chiediTesto = (iniz = '') => new Promise(res => {
 async function apiPost(path, body, keepalive = false) {
   let r;
   try { r = await fetch(path, { method: 'POST', keepalive, headers: { 'Content-Type': 'application/json', 'X-Futsal': '1' }, body: JSON.stringify(body || {}) }); }
-  catch { throw new Error('il server locale è spento: riapri l\'app Futsal Schemi dal Desktop'); }
+  catch { throw new Error(['localhost', '127.0.0.1'].includes(location.hostname) ? 'il server locale è spento: riapri l\'app Futsal Schemi dal Desktop' : 'il Mac non risponde: controlla che sia acceso e sullo stesso Wi-Fi'); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.errore || (r.status >= 500 ? 'il server locale ha avuto un problema, riprova' : 'richiesta rifiutata dal server locale'));
   return j;
@@ -568,6 +568,7 @@ function vistaLista() {
       <div><h1>Schemi</h1><p class="tenue">${st.schemi.length === 1 ? '1 schema' : st.schemi.length + ' schemi'}${catUsate.length > 1 ? ` in ${catUsate.length} categorie` : ''}${(n => n ? ` · <strong class="conta-novita">${n === 1 ? '1 novità' : n + ' novità'}</strong>` : '')(st.schemi.filter(novita).length)}</p></div>
       ${st.editor ? `<div class="azioni">
         <a class="btn ghost" href="#/rosa">Rosa</a>
+        ${['localhost', '127.0.0.1'].includes(location.hostname) ? '<button class="btn ghost" data-a="telefono">Telefono</button>' : ''}
         ${st.schemi.length > 1 ? `<button class="btn ghost${st.riordina ? ' on' : ''}" data-a="riordina" aria-pressed="${st.riordina}">${st.riordina ? 'Fine riordino' : 'Riordina'}</button>` : ''}
         <button class="btn" data-a="pubblica">Pubblica sul sito</button><a class="btn primario" href="#/nuovo">+ Nuovo schema</a></div>` : ''}
     </div>
@@ -625,6 +626,7 @@ function vistaLista() {
     tasto?.focus();
   });
   $('[data-a=pubblica]', app)?.addEventListener('click', pubblica);
+  $('[data-a=telefono]', app)?.addEventListener('click', finestraTelefono);
 }
 
 // ───────────────────────── vista: rosa ─────────────────────────
@@ -1159,6 +1161,43 @@ function route() {
   else vistaLista();
 }
 
+// telefono sul Wi-Fi di casa: la prima volta si sblocca con il codice allenatore che mostra il Mac
+async function chiediCodice(errore = '') {
+  app.innerHTML = `<section class="accesso">
+    <h1>Modalità allenatore</h1>
+    <p class="tenue">Inserisci il codice che trovi sul Mac: elenco degli schemi, pulsante <b>Telefono</b>. Serve solo la prima volta.</p>
+    <form class="accesso-form">
+      <input name="codice" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6 cifre" aria-label="Codice allenatore" required>
+      <button class="btn primario" type="submit">Entra</button>
+    </form>
+    ${errore ? `<p class="errore-accesso" role="alert">${esc(errore)}</p>` : ''}
+    <p class="tenue piccolo">Per guardare gli schemi senza modificarli usa il sito della squadra.</p>
+  </section>`;
+  const f = $('.accesso-form', app), campo = $('[name=codice]', f);
+  campo.focus();
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    try { await apiPost('api/accedi', { codice: campo.value.trim() }); location.reload(); }
+    catch (err) { chiediCodice(err.message.replace(/^./, c => c.toUpperCase())); }
+  });
+}
+
+async function finestraTelefono() {
+  let t;
+  try { t = await (await fetch('api/telefono', { cache: 'no-store' })).json(); }
+  catch { toast('Non riesco a leggere l\'indirizzo del Mac', 'errore'); return; }
+  const d = finestra(`<h2>Modifica dal telefono</h2>
+    <ol class="passi-telefono">
+      <li>Telefono sullo <b>stesso Wi-Fi</b> del Mac, e il Mac acceso.</li>
+      <li>Apri Safari e vai a<br>${t.indirizzi.map(u => `<code>${esc(u)}</code>`).join('<br>oppure ')}</li>
+      <li>Condividi → <b>Aggiungi alla schermata Home</b>, poi apri l'app da lì.</li>
+      <li>Inserisci il codice: <strong class="codice-grande">${esc(t.codice)}</strong></li>
+    </ol>
+    <p class="tenue">Quello che modifichi dal telefono si salva sul Mac e lo vedi subito anche qui. Per mandarlo ai giocatori premi comunque «Pubblica sul sito», dal Mac o dal telefono.</p>
+    <div class="finestra-azioni"><button class="btn primario" data-chiudi>Ho capito</button></div>`);
+  return d;
+}
+
 async function avvio() {
   const c = SQ.colori || {}, rs = document.documentElement.style;
   const varsColori = { giocatore: '--c-gioc', bordoGiocatore: '--c-gioc-bordo', testoGiocatore: '--c-gioc-testo', portiere: '--c-por', testoPortiere: '--c-por-testo',
@@ -1167,14 +1206,19 @@ async function avvio() {
   document.getElementById('nome-squadra').textContent = SQ.nome;
   document.getElementById('stemma').textContent = SQ.sigla || SQ.nome.split(/\s+/).map(w => w[0]).join('').slice(0, 3);
 
-  const locale = ['localhost', '127.0.0.1'].includes(location.hostname);
-  const statoServer = async () => { try { const r = await fetch('api/stato', { cache: 'no-store' }); return r.ok && (await r.json()).editor === true; } catch { return false; } };
+  // locale = l'app servita dal Mac (sul Mac stesso o dal telefono sul Wi-Fi di casa), non il sito pubblico
+  const locale = location.protocol === 'http:' && !location.hostname.endsWith('github.io');
+  const sulMac = ['localhost', '127.0.0.1'].includes(location.hostname);
+  let serveCodice = false;
+  const statoServer = async () => { try { const r = await fetch('api/stato', { cache: 'no-store' }); if (!r.ok) return false; const j = await r.json(); serveCodice = j.codice === true; return j.editor === true; } catch { return false; } };
   if (locale) {
     st.editor = await statoServer();
+    if (!st.editor && serveCodice) { await chiediCodice(); return; }
     // sul Mac senza server (es. appena acceso, mentre parte): lo si dice chiaramente e si riprova da soli
     if (!st.editor) {
       const av = document.createElement('div'); av.className = 'avviso-server'; av.setAttribute('role', 'alert');
-      av.innerHTML = '<strong>Il server dell\'allenatore non risponde ancora.</strong> Riprovo da solo: appena parte si apre la modalità allenatore. Se dopo un minuto non succede niente, riapri «Futsal Schemi» dal Desktop.';
+      av.innerHTML = sulMac ? '<strong>Il server dell\'allenatore non risponde ancora.</strong> Riprovo da solo: appena parte si apre la modalità allenatore. Se dopo un minuto non succede niente, riapri «Futsal Schemi» dal Desktop.'
+        : '<strong>Il Mac non risponde.</strong> Controlla che sia acceso e che il telefono sia sullo stesso Wi-Fi. Riprovo da solo.';
       document.querySelector('.testata').after(av);
       const prova = setInterval(async () => { if (await statoServer()) { clearInterval(prova); location.reload(); } }, 2000);
     }

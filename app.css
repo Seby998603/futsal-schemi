@@ -474,3 +474,14 @@ dialog.finestra::backdrop { background: rgba(7, 13, 20, .55); }
 .conta-novita { color: var(--testo); font-weight: 600; }
 .avviso-server { background: #fff4e0; color: #5a3b00; border-bottom: 1px solid #e8c88a; padding: 12px 20px; font-size: 15px; line-height: 1.4; }
 .avviso-server strong { margin-right: 4px; }
+
+/* modifica dal telefono */
+.accesso { max-width: 420px; margin: 48px auto; padding: 0 20px; display: grid; gap: 14px; }
+.accesso-form { display: flex; gap: 10px; }
+.accesso-form input::placeholder { letter-spacing: .05em; font-size: 20px; }
+.accesso-form input { flex: 1; min-width: 0; font: 700 28px/1 var(--f-titolo); letter-spacing: .3em; text-align: center; padding: 12px; border: 2px solid var(--linea, #c9d2dc); border-radius: 10px; background: #fff; color: var(--navy); }
+.errore-accesso { color: var(--pericolo); font-weight: 600; }
+.piccolo { font-size: 14px; }
+.passi-telefono { display: grid; gap: 12px; padding-left: 20px; margin: 12px 0; line-height: 1.45; }
+.passi-telefono code { font-size: 15px; background: rgba(15, 42, 68, .08); padding: 2px 6px; border-radius: 4px; word-break: break-all; }
+.codice-grande { font: 700 30px/1 var(--f-titolo); letter-spacing: .25em; color: inherit; display: inline-block; margin-left: 6px; }
