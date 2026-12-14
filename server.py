@@ -7,7 +7,10 @@
   Il codice e gli accessi stanno fuori dal repository, così non finiscono mai su GitHub.
 - POST /api/salva    -> scrive schemi.json (con copia di backup in backup/)
 - POST /api/pubblica -> esegue pubblica.sh (git push verso GitHub Pages)
-Il sito pubblicato su GitHub Pages non ha queste API: lì l'app è in sola lettura.
+- POST /api/allenatore -> salva allenatore.json: la chiave GitHub cifrata con la password
+  dell'allenatore (cifrata nella pagina: la password non arriva mai qui)
+Sul sito i giocatori guardano soltanto; l'allenatore, con la password, salva direttamente su GitHub.
+Ogni 90 secondi il Mac prende da GitHub le modifiche fatte dal sito e le unisce alle sue (unisci.py).
 """
 import ipaddress
 import json
@@ -15,11 +18,15 @@ import os
 import re
 import secrets
 import socket
+import hashlib
 import subprocess
+import threading
 import time
 from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from unisci import unisci
 
 PORT = int(os.environ.get("FUTSAL_PORT", "5078"))
 ROOT = Path(__file__).resolve().parent
@@ -42,7 +49,13 @@ HOST_RETE = re.compile(rf"^([A-Za-z0-9-]+\.local|\d{{1,3}}(\.\d{{1,3}}){{3}}):{P
 STATICI = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/app.css": "app.css",
            "/config.js": "config.js", "/schemi.json": "schemi.json", "/icona.svg": "icona.svg",
            "/icona.png": "icona.png", "/manifest.webmanifest": "manifest.webmanifest", "/sw.js": "sw.js",
-           "/stemma.png": "stemma.png", "/icona-192.png": "icona-192.png", "/apple-touch-icon.png": "apple-touch-icon.png"}
+           "/stemma.png": "stemma.png", "/icona-192.png": "icona-192.png", "/apple-touch-icon.png": "apple-touch-icon.png",
+           "/allenatore.json": "allenatore.json"}
+ALLENATORE = DATI.parent / "allenatore.json"
+SINCRONIZZA = os.environ.get("FUTSAL_SINCRONIZZA", "1") == "1" and DATI == ROOT / "schemi.json"
+blocco_dati = threading.Lock()   # salvataggi e allineamento con GitHub uno alla volta
+versioni = {}                     # impronta -> contenuto di schemi.json visto di recente (per unire)
+stato_sinc = {"quando": 0, "errore": ""}
 TIPI = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
         ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
         ".webmanifest": "application/manifest+json", ".woff2": "font/woff2"}
@@ -70,6 +83,78 @@ def fai_backup(file, prefisso, forza=False):
     nome.write_bytes(file.read_bytes())
     for vecchio in sorted(BACKUP.glob(f"{prefisso}-*.json"))[:-KEEP_BACKUP]:
         vecchio.unlink()
+
+
+def impronta(b):
+    return hashlib.sha256(b).hexdigest()[:16]
+
+
+def ricorda(b):
+    """Tiene le ultime versioni lette o scritte: servono a unire un salvataggio fatto su dati vecchi."""
+    v = impronta(b)
+    versioni[v] = b
+    while len(versioni) > 40:
+        versioni.pop(next(iter(versioni)))
+    return v
+
+
+def scrivi_dati(dati):
+    tmp = DATI.with_suffix(".tmp")
+    corpo = json.dumps(dati, ensure_ascii=False, indent=1).encode("utf-8")
+    tmp.write_bytes(corpo)
+    os.replace(tmp, DATI)
+    return ricorda(corpo)
+
+
+def git(*args, timeout=60):
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+
+
+def prepara_git():
+    # schemi.json si unisce schema per schema anche dentro git (pubblica.sh, merge)
+    git("config", "merge.schemi.name", "unione degli schemi")
+    git("config", "merge.schemi.driver", f"/usr/bin/python3 {ROOT / 'unisci.py'} %O %A %B")
+
+
+def sincronizza():
+    """Porta sul Mac le modifiche pubblicate dall'allenatore dal sito, tenendo quelle fatte qui."""
+    with blocco_dati:
+        if git("fetch", "-q", "origin", "main").returncode != 0:
+            stato_sinc["errore"] = "GitHub non raggiungibile"
+            return False
+        stato_sinc["errore"] = ""
+        if git("merge-base", "--is-ancestor", "origin/main", "HEAD").returncode == 0:
+            return False  # niente di nuovo sul sito
+        sporco = git("status", "--porcelain", "--", "schemi.json").stdout.strip() != ""
+        mio_b = DATI.read_bytes()
+        fai_backup(DATI, "schemi", forza=True)
+        if sporco:
+            git("checkout", "--", "schemi.json")
+        r = git("merge", "-q", "--no-edit", "origin/main")
+        if r.returncode != 0:
+            git("merge", "--abort")
+            DATI.write_bytes(mio_b)
+            stato_sinc["errore"] = "unione con il sito non riuscita: " + (r.stderr.strip().splitlines() or [""])[-1]
+            return False
+        if sporco:
+            base = git("show", "HEAD@{1}:schemi.json").stdout  # com'era prima dell'unione
+            try:
+                unito = unisci(json.loads(base) if base else None, json.loads(mio_b), json.loads(DATI.read_text("utf-8")))
+                scrivi_dati(unito)
+            except ValueError:
+                DATI.write_bytes(mio_b)
+        ricorda(DATI.read_bytes())
+        stato_sinc["quando"] = time.time()
+        return True
+
+
+def ciclo_sincronizza():
+    while True:
+        try:
+            sincronizza()
+        except Exception as e:  # mai fermare il server per questo
+            stato_sinc["errore"] = str(e)
+        time.sleep(int(os.environ.get("FUTSAL_SINC_OGNI", "90")))
 
 
 NOME_BACKUP = re.compile(r"^(schemi|lavagne|avversari)-\d{8}-\d{6}\.json$")
@@ -154,7 +239,10 @@ class Gestore(SimpleHTTPRequestHandler):
             return self.risposta(403, {"errore": "accesso non consentito"})
         percorso = self.path.split("?", 1)[0]
         if percorso == "/api/stato":
-            return self.risposta(200, {"editor": True} if self.sbloccato() else {"editor": False, "codice": True})
+            if not self.sbloccato():
+                return self.risposta(200, {"editor": False, "codice": True})
+            return self.risposta(200, {"editor": True, "versione": impronta(DATI.read_bytes()) if DATI.is_file() else "",
+                                       "sinc": stato_sinc["errore"]})
         if percorso == "/api/telefono":
             if not self.host_locale():
                 return self.risposta(403, {"errore": "solo dal Mac"})
@@ -181,11 +269,13 @@ class Gestore(SimpleHTTPRequestHandler):
         nome = STATICI.get(percorso)
         if not nome and percorso.startswith("/fonts/") and percorso.endswith(".woff2") and "/" not in percorso[7:] and ".." not in percorso:
             nome = percorso[1:]
-        file = DATI if nome == "schemi.json" else ROOT / nome if nome else None
+        file = DATI if nome == "schemi.json" else ALLENATORE if nome == "allenatore.json" else ROOT / nome if nome else None
         if not file or not file.is_file():
             return self.risposta(404, {"errore": "non trovato"})
         dati = file.read_bytes()
         self.send_response(200)
+        if file == DATI:
+            self.send_header("X-Versione", ricorda(dati))
         self.send_header("Content-Type", TIPI.get(Path(nome).suffix, "application/octet-stream"))
         self.send_header("Content-Length", str(len(dati)))
         self.send_header("Cache-Control", "no-store")
@@ -214,6 +304,10 @@ class Gestore(SimpleHTTPRequestHandler):
             return self.ripristina()
         if percorso == "/api/pubblica":
             return self.pubblica()
+        if percorso == "/api/allenatore":
+            if not self.host_locale():
+                return self.risposta(403, {"errore": "si imposta solo dal Mac"})
+            return self.allenatore()
         return self.risposta(404, {"errore": "non trovato"})
 
     def accedi(self):
@@ -249,13 +343,39 @@ class Gestore(SimpleHTTPRequestHandler):
             if n <= 0 or n > MAX_BYTES:
                 raise ValueError("dimensione non valida")
             dati = json.loads(self.rfile.read(n).decode("utf-8"))
+            base = dati.pop("_base", None) if isinstance(dati, dict) else None
             valida(dati)
         except (ValueError, UnicodeDecodeError) as e:
             return self.risposta(400, {"errore": f"dati non validi: {e}"})
-        fai_backup(DATI, "schemi")
-        tmp = DATI.with_suffix(".tmp")
-        tmp.write_text(json.dumps(dati, ensure_ascii=False, indent=1), "utf-8")
-        os.replace(tmp, DATI)
+        with blocco_dati:
+            ora = DATI.read_bytes() if DATI.is_file() else b""
+            unito = False
+            # la pagina lavorava su una versione vecchia (es. nel frattempo sono arrivate modifiche dal sito): si unisce
+            if base and ora and base != impronta(ora) and base in versioni:
+                try:
+                    dati = unisci(json.loads(versioni[base]), dati, json.loads(ora))
+                    unito = True
+                except ValueError:
+                    pass
+            fai_backup(DATI, "schemi")
+            v = scrivi_dati(dati)
+        return self.risposta(200, {"ok": True, "versione": v, **({"dati": dati} if unito else {})})
+
+    def allenatore(self):
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            dati = json.loads(self.rfile.read(min(max(n, 0), 20000)).decode("utf-8")).get("dati")
+            if dati is not None:
+                if not isinstance(dati, dict) or not all(isinstance(dati.get(k), str) and dati[k] for k in ("sale", "iv", "cifrato")) \
+                        or not isinstance(dati.get("iterazioni"), int) or dati["iterazioni"] < 100000:
+                    raise ValueError("formato non valido")
+                dati = {"versione": 1, "sale": dati["sale"], "iv": dati["iv"], "iterazioni": dati["iterazioni"], "cifrato": dati["cifrato"]}
+        except (ValueError, UnicodeDecodeError, AttributeError) as e:
+            return self.risposta(400, {"errore": f"dati non validi: {e}"})
+        if dati is None:
+            ALLENATORE.unlink(missing_ok=True)
+        else:
+            ALLENATORE.write_text(json.dumps(dati, indent=1), "utf-8")
         return self.risposta(200, {"ok": True})
 
     def salva_privato(self, chiave):
@@ -316,6 +436,7 @@ class Gestore(SimpleHTTPRequestHandler):
 
     def pubblica(self):
         try:
+            sincronizza()  # prima si prendono le modifiche fatte dal sito, poi si pubblica
             r = subprocess.run(["/bin/bash", str(ROOT / "pubblica.sh")], cwd=ROOT, capture_output=True, text=True, timeout=120)
         except subprocess.TimeoutExpired:
             return self.risposta(500, {"errore": "GitHub non risponde: riprova tra poco"})
@@ -329,6 +450,9 @@ class Gestore(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     os.chdir(ROOT)
     leggi_accesso()
+    if SINCRONIZZA:
+        prepara_git()
+        threading.Thread(target=ciclo_sincronizza, daemon=True).start()
     # in ascolto anche sul Wi-Fi di casa, per modificare dal telefono (con codice)
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Gestore)
     srv.address_family = socket.AF_INET

@@ -681,3 +681,24 @@ body.proiezione .fase-voce.att span { color: var(--navy); }
 body.proiezione .fase-nota { color: #fff; font-weight: 500; }
 body.proiezione .scia { stroke-width: .7; }
 body.proiezione .fase-voce.att b { color: var(--navy); }
+
+/* scelta all'apertura: giocatore o allenatore */
+.ruolo { max-width: 460px; margin: 6vh auto 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+.ruolo-stemma { width: 120px; height: 120px; }
+.ruolo h1 { font: 700 40px/1 var(--f-titolo); text-transform: uppercase; margin: 0; }
+.ruolo-scelte { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; }
+.ruolo-btn { display: flex; flex-direction: column; gap: 6px; align-items: center; padding: 22px 12px; border-radius: var(--raggio); border: 1px solid var(--bordo); background: var(--pannello);
+  color: var(--testo); font: inherit; cursor: pointer; box-shadow: var(--ombra); transition: transform .2s cubic-bezier(.2, .8, .2, 1), border-color .15s; }
+.ruolo-btn:hover { transform: translateY(-2px); border-color: var(--enfasi); }
+.ruolo-btn strong { font: 700 26px/1 var(--f-titolo); text-transform: uppercase; }
+.ruolo-btn span { color: var(--tenue); font-size: 14px; }
+.ruolo-btn[data-r=giocatore] { background: var(--enfasi); border-color: var(--enfasi); color: var(--enfasi-testo); }
+.ruolo-btn[data-r=giocatore] span { color: inherit; opacity: .85; }
+.ruolo.accesso { text-align: left; align-items: stretch; }
+.modalita.cliccabile { cursor: pointer; }
+.modalita.cliccabile:hover { background: rgba(255, 255, 255, .12); }
+.accesso-sito { display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
+.accesso-sito code { font-size: .9em; }
+.azioni-finestra { display: flex; gap: 8px; align-items: center; }
+.azioni-finestra .spazio { flex: 1; }
+dialog.finestra.finestra-accesso { width: min(600px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }

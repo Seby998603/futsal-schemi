@@ -178,8 +178,199 @@ function nomiDi(s) {
   return out;
 }
 async function salvaDati(schemi, rosa = st.rosa, keepalive = false) {
-  await apiPost('api/salva', { versione: 1, squadra: SQ.nome, rosa, schemi }, keepalive);
+  if (st.web) { st.schemi = schemi; st.rosa = rosa; scriviLavoro(); return; }
+  const r = await apiPost('api/salva', { versione: 1, squadra: SQ.nome, rosa, schemi, _base: st.versione || undefined }, keepalive);
   st.schemi = schemi; st.rosa = rosa;
+  if (r.versione) st.versione = r.versione;
+  // nel frattempo l'allenatore ha pubblicato dal sito: il server ha unito le due versioni
+  if (r.dati) { st.schemi = (r.dati.schemi || []).map(normalizza); st.rosa = normalizzaRosa(r.dati.rosa); toast('Aggiunte anche le modifiche arrivate dal sito'); }
+}
+
+// ───────────────────────── allenatore dal sito ─────────────────────────
+// Sul sito l'allenatore entra con la sua password: questa sblocca la chiave GitHub (cifrata in allenatore.json)
+// e le modifiche vengono pubblicate direttamente su GitHub. Finché non pubblica restano su questo dispositivo.
+const canonico = o => JSON.stringify(o, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(x => [x, v[x]])) : v);
+// stessa regola di unisci.py sul Mac
+function unisciSchemi(base, mio, loro) {
+  base ||= { schemi: [] };
+  const mappa = d => new Map((d.schemi || []).map(x => [x.id, x]));
+  const b = mappa(base), m = mappa(mio), l = mappa(loro), tenuti = new Map();
+  const c = x => x === undefined ? 'null' : canonico(x);
+  for (const i of new Set([...l.keys(), ...m.keys(), ...b.keys()])) {
+    const sb = b.get(i), sm = m.get(i), sl = l.get(i);
+    const scelto = c(sm) === c(sb) ? sl : c(sl) === c(sb) ? sm : !sm || !sl ? sm || sl : String(sm.aggiornato || '') >= String(sl.aggiornato || '') ? sm : sl;
+    if (scelto) tenuti.set(i, scelto);
+  }
+  const ord = d => (d.schemi || []).map(x => x.id), ob = ord(base), om = ord(mio), ol = ord(loro);
+  const primo = om.join() !== ob.join() && ol.join() === ob.join() ? om : ol;
+  const ordine = [...new Set([...primo, ...ol, ...om])].filter(i => tenuti.has(i));
+  return { ...loro, schemi: ordine.map(i => tenuti.get(i)), rosa: c(mio.rosa) === c(base.rosa) ? loro.rosa : mio.rosa };
+}
+const b64 = u8 => { let t = ''; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
+const daB64 = t => Uint8Array.from(atob(t.replace(/\s/g, '')), ch => ch.charCodeAt(0));
+async function chiaveDaPassword(password, sale, iterazioni) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: sale, iterations: iterazioni, hash: 'SHA-256' }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function cifraAccesso(obj, password) {
+  const sale = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), iterazioni = 600000;
+  const dati = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await chiaveDaPassword(password, sale, iterazioni), new TextEncoder().encode(JSON.stringify(obj)));
+  return { sale: b64(sale), iv: b64(iv), iterazioni, cifrato: b64(new Uint8Array(dati)) };
+}
+async function decifraAccesso(f, password) {
+  const k = await chiaveDaPassword(password, daB64(f.sale), f.iterazioni);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: daB64(f.iv) }, k, daB64(f.cifrato))));
+}
+const GH_KEY = 'fgs-gh', LAVORO_KEY = 'fgs-lavoro', CHI_KEY = 'fgs-chi';
+let ghToken = null;
+async function gh(percorso, opz = {}, token = ghToken) {
+  let r;
+  try {
+    r = await fetch(`${SQ.api || 'https://api.github.com'}/repos/${SQ.repo}/${percorso}`, { ...opz, cache: 'no-store',
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', ...(opz.body ? { 'Content-Type': 'application/json' } : {}) } });
+  } catch { throw new Error('GitHub non risponde: controlla la connessione'); }
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) throw new Error('la chiave GitHub non è più valida (scaduta o revocata): rifalla dal Mac');
+  if (r.status === 403 || r.status === 404) throw Object.assign(new Error('la chiave GitHub non ha il permesso di scrivere sul sito'), { stato: r.status });
+  if (r.status === 409 || r.status === 422) throw Object.assign(new Error('il sito è cambiato nel frattempo'), { stato: 409 });
+  if (!r.ok) throw new Error(j.message || 'GitHub ha rifiutato la richiesta');
+  return j;
+}
+async function leggiDaGitHub(token = ghToken) {
+  const j = await gh(`contents/schemi.json?ref=${encodeURIComponent(SQ.ramo || 'main')}`, {}, token);
+  return { dati: JSON.parse(new TextDecoder().decode(daB64(j.content || ''))), sha: j.sha };
+}
+const leggiLavoro = () => { try { return JSON.parse(localStorage.getItem(LAVORO_KEY) || 'null'); } catch { return null; } };
+let lavoro = null; // { base: com'è sul sito, sha, schemi, rosa }
+function scriviLavoro() {
+  if (!lavoro) return;
+  lavoro.schemi = st.schemi; lavoro.rosa = st.rosa; lavoro.quando = Date.now();
+  try { localStorage.setItem(LAVORO_KEY, JSON.stringify(lavoro)); } catch { toast('Memoria del telefono piena: pubblica subito per non perdere le modifiche', 'errore'); }
+}
+// all'ingresso: si parte da com'è il sito adesso, più le modifiche non pubblicate rimaste su questo dispositivo
+async function caricaComeAllenatore() {
+  const { dati, sha } = await leggiDaGitHub();
+  const prec = leggiLavoro();
+  let schemi = dati.schemi || [], rosa = dati.rosa;
+  if (prec?.base && prec.schemi) {
+    const mio = { ...prec.base, schemi: prec.schemi, rosa: prec.rosa };
+    if (canonico(mio) !== canonico(prec.base)) { const u = unisciSchemi(prec.base, mio, dati); schemi = u.schemi; rosa = u.rosa; }
+  }
+  lavoro = { base: dati, sha };
+  st.schemi = schemi.map(normalizza); st.rosa = normalizzaRosa(rosa);
+  scriviLavoro();
+}
+async function pubblicaDalSito() {
+  for (let tentativo = 0; ; tentativo++) {
+    const { dati: remoto, sha } = await leggiDaGitHub();
+    const mio = { versione: 1, squadra: SQ.nome, rosa: st.rosa, schemi: st.schemi };
+    const finale = sha === lavoro.sha ? mio : unisciSchemi(lavoro.base, mio, remoto);
+    const testo = JSON.stringify(finale, null, 1);
+    const quando = new Date().toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    try {
+      const r = await gh('contents/schemi.json', { method: 'PUT', body: JSON.stringify({ message: `Aggiornamento schemi dall'allenatore ${quando}`, content: b64(new TextEncoder().encode(testo)), sha, branch: SQ.ramo || 'main' }) });
+      lavoro = { base: finale, sha: r.content.sha };
+      st.schemi = finale.schemi.map(normalizza); st.rosa = normalizzaRosa(finale.rosa);
+      scriviLavoro();
+      return;
+    } catch (err) { if (err.stato !== 409 || tentativo >= 2) throw err; }
+  }
+}
+// scelta all'apertura del sito: giocatore (solo guardare) o allenatore (con password)
+function scegliRuolo() {
+  return new Promise(fine => {
+    const scelta = () => {
+      app.innerHTML = `<section class="ruolo">
+        <img class="ruolo-stemma" src="stemma.png" alt="" width="120" height="120">
+        <h1>Chi sei?</h1>
+        <div class="ruolo-scelte">
+          <button class="ruolo-btn" data-r="giocatore"><strong>Giocatore</strong><span>Guarda gli schemi</span></button>
+          <button class="ruolo-btn" data-r="allenatore"><strong>Allenatore</strong><span>Crea e modifica, con password</span></button>
+        </div>
+      </section>`;
+      $('[data-r=giocatore]', app).addEventListener('click', () => { try { sessionStorage.setItem(CHI_KEY, 'giocatore'); } catch { /* niente */ } fine('giocatore'); });
+      $('[data-r=allenatore]', app).addEventListener('click', password);
+      $('[data-r=giocatore]', app).focus();
+    };
+    const password = (errore = '') => {
+      app.innerHTML = `<section class="ruolo accesso">
+        <h1>Allenatore</h1>
+        <p class="tenue">Inserisci la password dell'allenatore.</p>
+        <form class="accesso-form">
+          <input name="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password allenatore" required>
+          <button class="btn primario" type="submit">Entra</button>
+        </form>
+        <p class="errore-accesso" role="alert"${errore ? '' : ' hidden'}>${esc(errore)}</p>
+        <button class="btn ghost" data-a="indietro">← Sono un giocatore</button>
+      </section>`;
+      const form = $('form', app), campo = $('[name=password]', app), err = $('.errore-accesso', app);
+      campo.focus();
+      $('[data-a=indietro]', app).addEventListener('click', () => scelta());
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const b = $('[type=submit]', form); b.disabled = true; b.textContent = 'Controllo…'; err.hidden = true;
+        const mostra = t => { err.textContent = t; err.hidden = false; b.disabled = false; b.textContent = 'Entra'; campo.select(); };
+        let file;
+        try { const r = await fetch('allenatore.json?t=' + Date.now(), { cache: 'no-store' }); if (r.status === 404) return mostra('L\'accesso allenatore dal sito non è ancora attivo: si attiva dal Mac.'); file = await r.json(); }
+        catch { return mostra('Serve la connessione a internet per entrare come allenatore.'); }
+        let acc;
+        try { acc = await decifraAccesso(file, campo.value); } catch { return mostra('Password sbagliata.'); }
+        try { await leggiDaGitHub(acc.token); } catch (x) { return mostra('Password giusta, ma ' + x.message + '.'); }
+        ghToken = acc.token;
+        try { sessionStorage.setItem(CHI_KEY, 'allenatore'); sessionStorage.setItem(GH_KEY, acc.token); } catch { /* niente */ }
+        fine('allenatore');
+      });
+    };
+    scelta();
+  });
+}
+function cambiaRuolo() {
+  if (!confirm(st.web ? 'Uscire dalla modalità allenatore?' : 'Cambiare (giocatore / allenatore)?')) return;
+  try { sessionStorage.removeItem(CHI_KEY); sessionStorage.removeItem(GH_KEY); } catch { /* niente */ }
+  location.hash = '#/'; location.reload();
+}
+// sul Mac: attiva l'accesso dal sito (chiave GitHub cifrata con la password, salvata in allenatore.json)
+async function finestraAccessoSito() {
+  const attivo = await fetch('allenatore.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok).catch(() => false);
+  const dl = document.createElement('dialog'); dl.className = 'finestra finestra-accesso';
+  dl.innerHTML = `<form method="dialog" class="accesso-sito">
+    <h2>Allenatore dal sito</h2>
+    <p class="tenue">${attivo ? '<strong>Attivo.</strong> Puoi cambiare la password o la chiave qui sotto.' : 'Non ancora attivo.'} Chi apre il sito sceglie «Giocatore» (solo guardare) o «Allenatore» (con questa password: crea, modifica e pubblica come te).</p>
+    <ol class="passi-telefono">
+      <li>Apri <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → nuova chiave (fine-grained token)</a>.</li>
+      <li>Nome: <b>Futsal Schemi allenatore</b>. Scadenza: quella che preferisci (alla scadenza la rifai qui).</li>
+      <li>Repository access: <b>Only select repositories</b> → <b>${esc(SQ.repo.split('/')[1] || SQ.repo)}</b>.</li>
+      <li>Permissions → Repository permissions → <b>Contents: Read and write</b>.</li>
+      <li>Generate token, copia la chiave (inizia con <code>github_pat_</code>) e incollala qui.</li>
+    </ol>
+    <label class="campo-form">Chiave GitHub<input name="token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…" required></label>
+    <label class="campo-form">Password allenatore (almeno 8 caratteri)<input name="p1" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label class="campo-form">Ripeti la password<input name="p2" type="password" autocomplete="new-password" minlength="8" required></label>
+    <p class="errore-accesso" role="alert" hidden></p>
+    <p class="tenue piccolo">La password non viene salvata da nessuna parte: serve solo a cifrare la chiave. Sceglila lunga, per esempio tre parole. Se la dimentichi, ne imposti una nuova da qui.</p>
+    <div class="azioni-finestra">${attivo ? '<button class="btn pericolo" value="disattiva" formnovalidate>Disattiva</button>' : ''}<span class="spazio"></span><button class="btn" value="annulla" formnovalidate>Annulla</button><button class="btn primario" value="ok">Attiva</button></div>
+  </form>`;
+  document.body.append(dl); dl.showModal();
+  const f = $('form', dl), err = $('.errore-accesso', dl);
+  f.addEventListener('submit', async e => {
+    const v = e.submitter?.value;
+    if (v === 'annulla') return;
+    e.preventDefault();
+    if (v === 'disattiva') {
+      if (!confirm('Disattivare l\'accesso allenatore dal sito? Diventa effettivo dopo «Pubblica sul sito».')) return;
+      try { await apiPost('api/allenatore', { dati: null }); dl.close(); toast('Disattivato. Premi «Pubblica sul sito» per toglierlo anche dal sito'); } catch (x) { err.textContent = x.message; err.hidden = false; }
+      return;
+    }
+    const token = f.token.value.trim(), p1 = f.p1.value;
+    if (p1 !== f.p2.value) { err.textContent = 'Le due password non coincidono.'; err.hidden = false; return; }
+    const b = e.submitter; b.disabled = true; b.textContent = 'Controllo la chiave…'; err.hidden = true;
+    try {
+      await leggiDaGitHub(token);
+      await apiPost('api/allenatore', { dati: await cifraAccesso({ token }, p1) });
+      dl.close(); toast('Accesso allenatore pronto. Premi «Pubblica sul sito» per attivarlo sul sito');
+    } catch (x) { err.textContent = 'Non riuscito: ' + x.message + '.'; err.hidden = false; b.disabled = false; b.textContent = 'Attiva'; }
+  });
+  dl.addEventListener('close', () => dl.remove());
 }
 // copia di sicurezza nel browser dello schema che stai modificando: se chiudi prima del salvataggio
 // o il server è spento, alla riapertura viene recuperata e salvata
@@ -641,9 +832,9 @@ function vistaLista() {
       ${st.editor ? `<div class="azioni">
         <a class="btn" href="#/lavagna">Lavagna tattica</a>
         <a class="btn ghost" href="#/rosa">Rosa</a>
-        <a class="btn ghost" href="#/avversari">Avversari</a>
-        <a class="btn ghost" href="#/cronologia">Cronologia</a>
-        ${['localhost', '127.0.0.1'].includes(location.hostname) ? '<button class="btn ghost" data-a="telefono">Telefono</button>' : ''}
+        ${st.web ? '' : `<a class="btn ghost" href="#/avversari">Avversari</a>
+        <a class="btn ghost" href="#/cronologia">Cronologia</a>`}
+        ${!st.web && ['localhost', '127.0.0.1'].includes(location.hostname) ? '<button class="btn ghost" data-a="telefono">Telefono</button><button class="btn ghost" data-a="accesso-sito">Allenatore dal sito</button>' : ''}
         ${st.schemi.length > 1 ? `<button class="btn ghost${st.riordina ? ' on' : ''}" data-a="riordina" aria-pressed="${st.riordina}">${st.riordina ? 'Fine riordino' : 'Riordina'}</button>` : ''}
         <button class="btn" data-a="pubblica">Pubblica sul sito</button><a class="btn primario" href="#/nuovo">+ Nuovo schema</a></div>` : ''}
     </div>
@@ -705,6 +896,7 @@ function vistaLista() {
   });
   $('[data-a=pubblica]', app)?.addEventListener('click', pubblica);
   $('[data-a=telefono]', app)?.addEventListener('click', finestraTelefono);
+  $('[data-a=accesso-sito]', app)?.addEventListener('click', finestraAccessoSito);
   if (st.editor) aggiornaDaPubblicare().then(cambiato => { if (cambiato && $('.lista', app)) { disegna(); segnaPubblica(); } else segnaPubblica(); });
 }
 // cosa è cambiato rispetto al sito: segnalato sulle schede e sul pulsante «Pubblica sul sito»
@@ -713,7 +905,7 @@ const daPubblicare = s => !dp?.noto ? '' : dp.nuovi.includes(s.id) ? 'Da pubblic
 async function aggiornaDaPubblicare() {
   const prima = JSON.stringify(dp);
   try {
-    const r = await fetch('api/da-pubblicare', { cache: 'no-store' });
+    const r = st.web ? { ok: !!lavoro, json: async () => ({ noto: true, sito: lavoro.base }) } : await fetch('api/da-pubblicare', { cache: 'no-store' });
     if (r.ok) {
       const j = await r.json();
       if (!j.noto) dp = { noto: false };
@@ -789,7 +981,10 @@ async function pubblica(e) {
   const b = e.currentTarget;
   if (!confirm('Pubblicare gli schemi salvati sul sito della squadra?')) return;
   b.disabled = true; const testo = b.textContent; b.textContent = 'Pubblico…';
-  try { const r = await apiPost('api/pubblica'); toast(r.messaggio || 'Pubblicato!'); }
+  try {
+    if (st.web) { await pubblicaDalSito(); toast('Pubblicato! I giocatori lo vedono entro un paio di minuti'); }
+    else { const r = await apiPost('api/pubblica'); toast(r.messaggio || 'Pubblicato!'); }
+  }
   catch (err) { toast(err.message, 'errore'); }
   finally { b.disabled = false; b.textContent = testo; }
   await aggiornaDaPubblicare(); if ($('.lista', app)) vistaLista();
@@ -1428,13 +1623,13 @@ function unisciLavagne(a, b) {
 async function caricaLavagne() {
   if (lavMemo) return lavMemo;
   let server = [];
-  if (st.editor) { try { const r = await fetch('lavagne.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) server = (await r.json()).lavagne || []; } catch { /* si usa la copia locale */ } }
+  if (st.editor && !st.web) { try { const r = await fetch('lavagne.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) server = (await r.json()).lavagne || []; } catch { /* si usa la copia locale */ } }
   lavMemo = unisciLavagne(server, leggiLavLocali()).map(normLavagna);
   return lavMemo;
 }
 async function salvaLavagne(keepalive = false) {
   scriviLavLocali(lavMemo);
-  if (st.editor) await apiPost('api/lavagne', { versione: 1, lavagne: lavMemo }, keepalive);
+  if (st.editor && !st.web) await apiPost('api/lavagne', { versione: 1, lavagne: lavMemo }, keepalive);
 }
 const pezzo = (tipo, lbl, p) => ({ id: uid(), tipo, lbl, p });
 function pezziIniziali(campo) {
@@ -1711,7 +1906,7 @@ const CAMPI_AVV = [
 const nuovoAvversario = () => ({ id: uid(), nome: 'Nuovo avversario', partita: '', aggiornato: new Date().toISOString(), note: {}, schemi: [] });
 async function vistaAvversari(id) {
   document.title = `Avversari · ${SQ.nome}`;
-  if (!st.editor) { location.hash = '#/'; return; }
+  if (!st.editor || st.web) { location.hash = '#/'; return; }
   if (!avvMemo) {
     app.innerHTML = '<p class="tenue" style="padding:24px">Carico le schede…</p>';
     try { const r = await fetch('avversari.json?t=' + Date.now(), { cache: 'no-store' }); avvMemo = r.ok ? ((await r.json()).avversari || []) : []; }
@@ -1781,7 +1976,7 @@ async function vistaAvversari(id) {
 // le copie automatiche (al massimo una ogni 5 minuti) di schemi e lavagne, con anteprima e ripristino
 async function vistaCronologia() {
   document.title = `Cronologia · ${SQ.nome}`;
-  if (!st.editor) { location.hash = '#/'; return; }
+  if (!st.editor || st.web) { location.hash = '#/'; return; }
   app.innerHTML = '<p class="tenue" style="padding:24px">Carico le copie…</p>';
   let copie = [];
   try { copie = (await (await fetch('api/backup', { cache: 'no-store' })).json()).copie || []; } catch { /* nessuna */ }
@@ -1923,7 +2118,17 @@ async function avvio() {
       const prova = setInterval(async () => { if (await statoServer()) { clearInterval(prova); location.reload(); } }, 2000);
     }
   }
-  document.getElementById('modalita').hidden = !st.editor;
+  // sito pubblico: all'apertura si sceglie giocatore o allenatore (con password)
+  if (!locale && location.protocol !== 'file:' && SQ.repo) {
+    let ruolo = null;
+    try { ruolo = sessionStorage.getItem(CHI_KEY); ghToken = sessionStorage.getItem(GH_KEY); } catch { /* niente */ }
+    if (ruolo !== 'giocatore' && !(ruolo === 'allenatore' && ghToken)) { togliAvvio(); ruolo = await scegliRuolo(); }
+    if (ruolo === 'allenatore') { st.editor = true; st.web = true; }
+    const m = document.getElementById('modalita');
+    m.textContent = st.web ? 'Allenatore' : 'Giocatore'; m.hidden = false;
+    m.setAttribute('role', 'button'); m.tabIndex = 0; m.title = 'Cambia: giocatore o allenatore'; m.classList.add('cliccabile');
+    m.addEventListener('click', cambiaRuolo); m.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cambiaRuolo(); } });
+  } else document.getElementById('modalita').hidden = !st.editor;
   const segnaRete = () => { document.getElementById('offline').hidden = navigator.onLine; };
   addEventListener('online', segnaRete); addEventListener('offline', segnaRete); segnaRete();
   // la copia offline serve ai giocatori sul sito; sul Mac dell'allenatore si lavora sempre sui file veri
@@ -1934,17 +2139,21 @@ async function avvio() {
   if (locale && 'caches' in window) caches.keys().then(k => k.forEach(n => caches.delete(n))).catch(() => {});
   document.body.classList.toggle('allenatore', st.editor);
   try {
-    const r = await fetch('schemi.json?t=' + Date.now(), { cache: 'no-store' });
-    const j = await r.json();
-    st.schemi = (Array.isArray(j.schemi) ? j.schemi : []).map(normalizza);
-    st.rosa = normalizzaRosa(j.rosa);
+    if (st.web) await caricaComeAllenatore();
+    else {
+      const r = await fetch('schemi.json?t=' + Date.now(), { cache: 'no-store' });
+      const j = await r.json();
+      st.versione = r.headers.get('X-Versione') || '';
+      st.schemi = (Array.isArray(j.schemi) ? j.schemi : []).map(normalizza);
+      st.rosa = normalizzaRosa(j.rosa);
+    }
     if (st.editor) await recuperaBozza();
     else {
       st.visti = leggiVisti();
       if (!st.visti) { st.visti = Object.fromEntries(st.schemi.map(s => [s.id, s.aggiornato || ''])); scriviVisti(); }
     }
-  } catch {
-    app.innerHTML = `<div class="vuoto"><h2>Impossibile caricare gli schemi</h2><p>Controlla la connessione a internet, poi riprova.</p><button class="btn primario" data-a="riprova">Riprova</button></div>`;
+  } catch (err) {
+    app.innerHTML = `<div class="vuoto"><h2>Impossibile caricare gli schemi</h2><p>${st.web ? esc(err.message) + '. ' : ''}Controlla la connessione a internet, poi riprova.</p><button class="btn primario" data-a="riprova">Riprova</button></div>`;
     $('[data-a=riprova]', app).addEventListener('click', () => location.reload());
     togliAvvio();
     return;
@@ -1952,6 +2161,19 @@ async function avvio() {
   addEventListener('hashchange', route);
   route();
   togliAvvio();
+  if (locale && st.editor) {
+    const ricontrolla = async () => {
+      if (document.hidden || location.hash.replace(/^#\/?/, '') !== '') return;
+      try {
+        const v = (await (await fetch('api/stato', { cache: 'no-store' })).json()).versione;
+        if (!v || v === st.versione) return;
+        const r = await fetch('schemi.json?t=' + Date.now(), { cache: 'no-store' }), j = await r.json();
+        st.versione = r.headers.get('X-Versione') || v; st.schemi = (j.schemi || []).map(normalizza); st.rosa = normalizzaRosa(j.rosa);
+        if (location.hash.replace(/^#\/?/, '') === '') vistaLista();
+      } catch { /* si riprova al prossimo ritorno */ }
+    };
+    addEventListener('focus', ricontrolla); document.addEventListener('visibilitychange', ricontrolla); setInterval(ricontrolla, 60000);
+  }
 }
 avvio();
 })();
