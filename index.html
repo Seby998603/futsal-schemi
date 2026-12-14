@@ -5,21 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Schemi · Futsal Gymnica Scordia</title>
 <meta name="description" content="Gli schemi di gioco della Futsal Gymnica Scordia">
-<meta name="theme-color" content="#0f2a44">
+<meta name="theme-color" content="#0b1d5c">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Schemi FGS">
-<link rel="icon" href="icona.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icona.png">
+<link rel="icon" href="stemma.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<div id="avvio" aria-hidden="true"><img src="stemma.png" alt=""><strong>Gymnica Scordia</strong></div>
 <!-- definizioni condivise da tutti i campi: punte delle frecce e trama del parquet -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
     <marker id="mk-movimento" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4.4" markerHeight="4.4" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--c-movimento)"/></marker>
-    <marker id="mk-passaggio" viewBox="-1 -1 12 12" refX="6" refY="5" markerWidth="3.8" markerHeight="3.8" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--c-palla)" stroke="#0f2a44" stroke-width="1.1" stroke-linejoin="round"/></marker>
-    <marker id="mk-tiro" viewBox="-1 -1 14 12" refX="7" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto"><path d="M0 0L10 5L0 10zM3 0L13 5L3 10z" fill="#ffffff" stroke="#0f2a44" stroke-width="1" stroke-linejoin="round"/></marker>
+    <marker id="mk-passaggio" viewBox="-1 -1 12 12" refX="6" refY="5" markerWidth="3.8" markerHeight="3.8" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--c-palla)" stroke="#0b1d5c" stroke-width="1.1" stroke-linejoin="round"/></marker>
+    <marker id="mk-tiro" viewBox="-1 -1 14 12" refX="7" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto"><path d="M0 0L10 5L0 10zM3 0L13 5L3 10z" fill="#ffffff" stroke="#0b1d5c" stroke-width="1" stroke-linejoin="round"/></marker>
     <pattern id="pat-parquet" width="7" height="1" patternUnits="userSpaceOnUse">
       <rect class="base" width="7" height="1"/>
       <rect class="listone" y=".5" width="7" height=".5"/>
@@ -29,7 +31,7 @@
 </svg>
 <header class="testata">
   <a href="#/" class="marchio">
-    <span class="stemma" id="stemma"></span>
+    <span class="stemma" id="stemma"><img src="stemma.png" alt="Stemma A.S.D. F.C. Gymnica Scordia" width="46" height="46"></span>
     <span class="nome"><strong id="nome-squadra"></strong><small>Schemi di gioco</small></span>
   </a>
   <span class="offline" id="offline" hidden title="Senza connessione: vedi gli schemi scaricati l'ultima volta">Offline</span>

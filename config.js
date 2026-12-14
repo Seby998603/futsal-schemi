@@ -4,14 +4,14 @@ window.SQUADRA = {
   sigla: "FGS",
   colori: {
     giocatore: "#ffffff",       // maglia giocatori di movimento
-    bordoGiocatore: "#0f2a44",
-    testoGiocatore: "#0f2a44",
+    bordoGiocatore: "#0b1d5c",
+    testoGiocatore: "#0b1d5c",
     portiere: "#2ea3f2",        // maglia portiere (azzurro)
-    testoPortiere: "#0f2a44",
-    avversario: "#c0392b",
+    testoPortiere: "#0b1d5c",
+    avversario: "#d62718",
     testoAvversario: "#ffffff",
-    palla: "#f7c948",
+    palla: "#ffd21f",
     parquet: "#d9a066",
-    bordoCampo: "#0f2a44"
+    bordoCampo: "#0b1d5c"
   }
 };

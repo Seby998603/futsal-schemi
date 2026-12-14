@@ -52,8 +52,8 @@ const NOMI_RUOLO = Object.fromEntries(RUOLI);
 const ICO_STRUM = {
   sposta: '<svg viewBox="0 0 22 12" aria-hidden="true"><circle cx="11" cy="6" r="5" fill="currentColor"/></svg>',
   movimento: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h13" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2" fill="none"/><path d="M14 1.5 21 6l-7 4.5z" fill="currentColor"/></svg>',
-  passaggio: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h13" stroke="#0f2a44" stroke-width="4.5" fill="none"/><path d="M1 6h13" stroke="#f7c948" stroke-width="2.5" fill="none"/><path d="M13.5 1.5 21 6l-7.5 4.5z" fill="#f7c948" stroke="#0f2a44" stroke-width="1.2"/></svg>',
-  tiro: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h11" stroke="#0f2a44" stroke-width="5" fill="none"/><path d="M1 6h11" stroke="#fff" stroke-width="2.6" fill="none"/><path d="M10 1.5 16 6l-6 4.5zM14 1.5 20.5 6 14 10.5z" fill="#fff" stroke="#0f2a44" stroke-width="1.1"/></svg>',
+  passaggio: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h13" stroke="#0b1d5c" stroke-width="4.5" fill="none"/><path d="M1 6h13" stroke="#ffd21f" stroke-width="2.5" fill="none"/><path d="M13.5 1.5 21 6l-7.5 4.5z" fill="#ffd21f" stroke="#0b1d5c" stroke-width="1.2"/></svg>',
+  tiro: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h11" stroke="#0b1d5c" stroke-width="5" fill="none"/><path d="M1 6h11" stroke="#fff" stroke-width="2.6" fill="none"/><path d="M10 1.5 16 6l-6 4.5zM14 1.5 20.5 6 14 10.5z" fill="#fff" stroke="#0b1d5c" stroke-width="1.1"/></svg>',
   blocco: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M3 6h12M15 1v10" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>',
   zona: '<svg viewBox="0 0 22 12" aria-hidden="true"><rect x="3" y="1" width="16" height="10" rx="2.5" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.6 1.6"/></svg>',
   testo: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M5 2h12M11 2v9" stroke="currentColor" stroke-width="2.2" fill="none"/></svg>',
@@ -800,11 +800,13 @@ async function componiImmagine({ titolo, sotto, quadri, colonne = 1, larghezza =
   for (let i = 0; i < quadri.length; i += colonne) righeGriglia.push(Math.max(...alt.slice(i, i + colonne)));
   c.width = larghezza; c.height = testa + righeGriglia.reduce((a, b) => a + b + G, 0) + M - G + 50;
   ctx.fillStyle = '#edf0f4'; ctx.fillRect(0, 0, c.width, c.height);
-  ctx.fillStyle = '#0f2a44'; ctx.fillRect(0, 0, c.width, testa - 30);
-  ctx.fillStyle = '#2ea3f2'; ctx.fillRect(0, testa - 34, c.width, 4);
+  ctx.fillStyle = '#0b1d5c'; ctx.fillRect(0, 0, c.width, testa - 30);
+  ctx.fillStyle = '#ffd21f'; ctx.fillRect(0, testa - 34, c.width, 3);
+  for (let x = 0; x < c.width; x += 56) { ctx.fillStyle = '#12398f'; ctx.fillRect(x, testa - 31, 28, 5); ctx.fillStyle = '#d62718'; ctx.fillRect(x + 28, testa - 31, 28, 5); }
+  try { const st0 = new Image(); st0.src = 'stemma.png'; await st0.decode(); ctx.drawImage(st0, larghezza - M - 100, 10, 100, 100); } catch { /* senza stemma */ }
   ctx.fillStyle = '#ffffff'; ctx.font = '700 58px "Barlow Condensed", sans-serif'; ctx.textBaseline = 'alphabetic';
-  ctx.fillText(String(titolo).toUpperCase(), M, 70, larghezza - 2 * M);
-  ctx.fillStyle = '#b9c9da'; ctx.font = '500 26px Barlow, sans-serif'; ctx.fillText(sotto, M, 104, larghezza - 2 * M);
+  ctx.fillText(String(titolo).toUpperCase(), M, 70, larghezza - 2 * M - 120);
+  ctx.fillStyle = '#ffd21f'; ctx.font = '500 26px Barlow, sans-serif'; ctx.fillText(sotto, M, 104, larghezza - 2 * M - 120);
   let y = testa;
   quadri.forEach((q, i) => {
     const col = i % colonne, x = M + col * (lq + G);
@@ -812,7 +814,7 @@ async function componiImmagine({ titolo, sotto, quadri, colonne = 1, larghezza =
     const h = Math.round(lq * imgs[i].height / imgs[i].width);
     ctx.drawImage(imgs[i], x, y, lq, h);
     if (q.n) {
-      ctx.fillStyle = '#0f2a44'; ctx.beginPath(); ctx.roundRect?.(x + 12, y + 12, 50, 50, 8) ?? ctx.rect(x + 12, y + 12, 50, 50); ctx.fill();
+      ctx.fillStyle = '#0b1d5c'; ctx.beginPath(); ctx.roundRect?.(x + 12, y + 12, 50, 50, 8) ?? ctx.rect(x + 12, y + 12, 50, 50); ctx.fill();
       ctx.fillStyle = '#ffffff'; ctx.font = '700 36px "Barlow Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.fillText(String(q.n), x + 37, y + 50); ctx.textAlign = 'left';
     }
     ctx.fillStyle = '#0f1f2e'; ctx.font = '500 26px Barlow, sans-serif';
@@ -1355,7 +1357,7 @@ function vistaEditor(id, copia = false) {
 // Sul Mac (e dal telefono sbloccato) si salva nel file lavagne.json, che non va mai sul sito;
 // sul sito pubblico resta salvata solo su quel telefono.
 const LAV_KEY = 'fgs-lavagne';
-const COLORI_LAV = [['#ffffff', 'Bianco'], ['#0f2a44', 'Blu notte'], ['#f7c948', 'Giallo'], ['#e04848', 'Rosso'], ['#3bb273', 'Verde']];
+const COLORI_LAV = [['#ffffff', 'Bianco'], ['#0b1d5c', 'Blu notte'], ['#ffd21f', 'Giallo'], ['#e04848', 'Rosso'], ['#3bb273', 'Verde']];
 const STRUM_LAV = [
   ['sposta', 'Sposta', 'Trascina pedine, palla, coni e scritte'],
   ['penna', 'Penna', 'Disegna a mano libera'],
@@ -1407,7 +1409,7 @@ function trattiMarkup(tratti, vert = false) {
       const d = `M${a[0]} ${a[1]}L${r1(base[0] * 100) / 100} ${r1(base[1] * 100) / 100}`;
       return `<g class="lav-freccia" data-t="${i}">${t.tratteggio ? '' : `<path class="lav-alone" d="${d}" stroke-width="${r1((t.w + 0.14) * 100) / 100}"/>`}<path class="lav-tratto" d="${d}" stroke="${esc(t.c)}" stroke-width="${t.w}"${t.tratteggio ? ` stroke-dasharray="${t.w * 2.6} ${t.w * 2}"` : ''}/><path d="${punta}" fill="${esc(t.c)}" stroke="${esc(t.c)}" stroke-width="${t.w * 0.4}" stroke-linejoin="round"/><path class="lav-hit" d="M${a[0]} ${a[1]}L${b[0]} ${b[1]}"/></g>`;
     }
-    if (t.tipo === 'testo') return `<text class="lav-testo" data-t="${i}" x="${t.p[0]}" y="${t.p[1]}"${vert ? ` transform="rotate(90 ${t.p[0]} ${t.p[1]})"` : ''} fill="${esc(t.c)}"${t.c === '#ffffff' || t.c === '#f7c948' ? '' : ' data-chiaro="1"'}>${esc(t.t)}</text>`;
+    if (t.tipo === 'testo') return `<text class="lav-testo" data-t="${i}" x="${t.p[0]}" y="${t.p[1]}"${vert ? ` transform="rotate(90 ${t.p[0]} ${t.p[1]})"` : ''} fill="${esc(t.c)}"${t.c === '#ffffff' || t.c === '#ffd21f' ? '' : ' data-chiaro="1"'}>${esc(t.t)}</text>`;
     return '';
   }).join('');
 }
@@ -1433,7 +1435,7 @@ function lavagnaInSchema(L) {
   }
   const frecce = [], segni = [];
   for (const t of L.tratti) {
-    if (t.tipo === 'freccia') frecce.push({ tipo: !t.tratteggio && t.c === '#f7c948' ? 'passaggio' : 'movimento', da: t.da.map(r1), a: t.a.map(r1) });
+    if (t.tipo === 'freccia') frecce.push({ tipo: !t.tratteggio && ['#ffd21f', '#f7c948'].includes(t.c) ? 'passaggio' : 'movimento', da: t.da.map(r1), a: t.a.map(r1) });
     else if (t.tipo === 'testo') segni.push({ tipo: 'testo', p: t.p.map(r1), t: String(t.t).slice(0, 24) });
     else persi++;
   }
@@ -1842,7 +1844,12 @@ async function avvio() {
     avversario: '--c-avv', testoAvversario: '--c-avv-testo', palla: '--c-palla', parquet: '--c-parquet', bordoCampo: '--c-bordo-campo' };
   for (const [k, v] of Object.entries(varsColori)) if (c[k]) rs.setProperty(v, c[k]);
   document.getElementById('nome-squadra').textContent = SQ.nome;
-  document.getElementById('stemma').textContent = SQ.sigla || SQ.nome.split(/\s+/).map(w => w[0]).join('').slice(0, 3);
+  const stemma = document.getElementById('stemma');
+  if (!stemma.querySelector('img')) stemma.textContent = SQ.sigla || SQ.nome.split(/\s+/).map(w => w[0]).join('').slice(0, 3);
+  // schermata d'avvio con lo stemma: si vede bene solo alla prima apertura, poi sparisce subito
+  const avvioEl = document.getElementById('avvio'), t0 = performance.now();
+  let giaVisto = false; try { giaVisto = sessionStorage.getItem('fgs-avvio') === '1'; sessionStorage.setItem('fgs-avvio', '1'); } catch { /* niente */ }
+  const togliAvvio = () => { if (!avvioEl) return; setTimeout(() => { avvioEl.classList.add('via'); setTimeout(() => avvioEl.remove(), 400); }, giaVisto ? 0 : Math.max(0, 900 - (performance.now() - t0))); };
 
   // locale = l'app servita dal Mac (sul Mac stesso o dal telefono sul Wi-Fi di casa), non il sito pubblico
   const locale = location.protocol === 'http:' && !location.hostname.endsWith('github.io');
@@ -1851,7 +1858,7 @@ async function avvio() {
   const statoServer = async () => { try { const r = await fetch('api/stato', { cache: 'no-store' }); if (!r.ok) return false; const j = await r.json(); serveCodice = j.codice === true; return j.editor === true; } catch { return false; } };
   if (locale) {
     st.editor = await statoServer();
-    if (!st.editor && serveCodice) { await chiediCodice(); return; }
+    if (!st.editor && serveCodice) { togliAvvio(); await chiediCodice(); return; }
     // sul Mac senza server (es. appena acceso, mentre parte): lo si dice chiaramente e si riprova da soli
     if (!st.editor) {
       const av = document.createElement('div'); av.className = 'avviso-server'; av.setAttribute('role', 'alert');
@@ -1884,10 +1891,12 @@ async function avvio() {
   } catch {
     app.innerHTML = `<div class="vuoto"><h2>Impossibile caricare gli schemi</h2><p>Controlla la connessione a internet, poi riprova.</p><button class="btn primario" data-a="riprova">Riprova</button></div>`;
     $('[data-a=riprova]', app).addEventListener('click', () => location.reload());
+    togliAvvio();
     return;
   }
   addEventListener('hashchange', route);
   route();
+  togliAvvio();
 }
 avvio();
 })();
