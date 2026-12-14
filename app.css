@@ -760,6 +760,32 @@ dialog.finestra.finestra-video { width: min(960px, calc(100vw - 16px)); padding:
 @media (max-width: 640px) { .dist-riga { grid-template-columns: 1fr 1fr; } .dist-riga label:first-child { grid-column: 1 / -1; } }
 @media print { .stampa-distinta .dist-schemi a { break-inside: avoid; } .stampa-distinta .dist-testa h2 { font-size: 30pt; } }
 
+/* risposta alla convocazione */
+.presenza { margin-top: 10px; display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--bordo); border-radius: var(--raggio); background: var(--pannello); }
+.presenza p { margin: 0; }
+.presenza > small { line-height: 1.4; }
+.dist-pagina > .presenza { margin: 0 0 18px; }
+.pres-scelte { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pres-btn { min-height: 46px; padding: 8px 6px; border: 1.5px solid var(--bordo); border-radius: 10px; background: var(--bg); color: var(--testo); font: 600 15px var(--f-testo); cursor: pointer; }
+.pres-btn[aria-pressed=true].pres-si { background: #1f7a3a; border-color: #1f7a3a; color: #fff; }
+.pres-btn[aria-pressed=true].pres-forse { background: var(--giallo); border-color: var(--giallo); color: #1b1b1b; }
+.pres-btn[aria-pressed=true].pres-no { background: var(--rosso); border-color: var(--rosso); color: #fff; }
+.pres-btn:disabled { opacity: .6; }
+.pres-motivo { display: flex; gap: 8px; }
+.pres-motivo input { flex: 1; min-width: 0; }
+.pres-riepilogo { border: 1px solid var(--bordo); border-radius: var(--raggio); padding: 12px 14px; background: var(--pannello); margin-bottom: 16px; }
+.pres-riepilogo h2 { font: 700 18px/1 var(--f-titolo); text-transform: uppercase; margin: 0 0 10px; display: flex; gap: 8px; align-items: center; }
+.pres-riepilogo h2 span { font: 600 14px var(--f-testo); color: var(--tenue); flex: 1; }
+.pres-riepilogo > p { margin: 0; }
+.pres-gruppi { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.pres-gruppo h3 { font: 700 14px var(--f-testo); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 4px; }
+.pres-gruppo h3 span { color: var(--tenue); font-weight: 600; }
+.pres-gruppo ul { margin: 0; padding: 0; list-style: none; line-height: 1.7; font-weight: 600; }
+.pres-gruppo.pres-si h3 { color: #1f7a3a; } .pres-gruppo.pres-forse h3 { color: #a87f00; } .pres-gruppo.pres-no h3 { color: var(--rosso); } .pres-gruppo.pres-nessuna h3 { color: var(--tenue); }
+.pres-segno { flex: none; line-height: 1; font-style: normal; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 12px; font-weight: 800; background: #fff; color: var(--tenue); margin-left: 2px; }
+.pres-segno.pres-si { background: #1f7a3a; color: #fff; } .pres-segno.pres-forse { background: var(--giallo); color: #1b1b1b; } .pres-segno.pres-no { background: var(--rosso); color: #fff; }
+@media (prefers-color-scheme: dark) { .pres-gruppo.pres-si h3 { color: #6fd08c; } .pres-gruppo.pres-forse h3 { color: var(--giallo); } .pres-gruppo.pres-no h3 { color: #ff7a6e; } }
+
 /* «Ho studiato questo schema» */
 .studiato { display: grid; gap: 6px; }
 .studiato .btn { justify-self: stretch; }

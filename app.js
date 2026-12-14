@@ -982,7 +982,7 @@ function vistaLista() {
     // fascia novità: gli schemi nuovi o aggiornati da quando il giocatore li ha visti
     const nuovi = tutte && !q ? st.schemi.filter(novita) : [];
     const pp = tutte && !q ? prossimaPartita() : null;
-    let html = pp ? `<a class="fascia-partita" href="#/partite/${encodeURIComponent(pp.id)}"><small>Prossima partita</small><strong>vs ${esc(pp.avversario)}</strong><span>${esc(rigaPartita(pp))}</span>${pp.convocati.length ? `<em>${pp.convocati.length} convocati · vedi la distinta</em>` : ''}</a>` : '';
+    let html = pp ? `<a class="fascia-partita" href="#/partite/${encodeURIComponent(pp.id)}"><small>Prossima partita</small><strong>vs ${esc(pp.avversario)}</strong><span>${esc(rigaPartita(pp))}</span>${pp.convocati.length ? `<em>${pp.convocati.length} convocati · vedi la distinta</em>` : ''}</a><div class="presenza" hidden></div>` : '';
     html += nuovi.length ? `<section class="fascia-novita" aria-label="Novità"><h2>Novità</h2><div class="novita-lista">${nuovi.map(s => `<a class="novita-voce" href="#/s/${encodeURIComponent(s.id)}"><span class="novita">${novita(s)}</span><strong>${esc(s.titolo)}</strong><em class="cat cat-${s.categoria}">${iconaCat(s.categoria)}${esc(nomeCat(s.categoria))}</em></a>`).join('')}</div></section>` : '';
     html += ev.length ? `<section class="gruppo evidenza"><h2>In evidenza <span>${ev.length}</span></h2>${griglia(ev, tutte)}</section>` : '';
     if (resto.length) {
@@ -993,6 +993,7 @@ function vistaLista() {
       }).join('');
     }
     gruppi.innerHTML = html;
+    if (pp) montaPresenza($('.presenza', gruppi), pp);
   };
   disegna();
   $$('[data-filtro]', app).forEach(b => b.addEventListener('click', () => { st.filtro = b.dataset.filtro; vistaLista(); }));
@@ -1219,7 +1220,7 @@ const leggiStudiati = () => { try { return JSON.parse(localStorage.getItem(STUDI
 function chiediNome() {
   return new Promise(fine => {
     const nomi = st.rosa.giocatori;
-    const dl = finestra(`<h2>Chi sei?</h2><p class="tenue">Serve una volta sola: l'allenatore vedrà chi ha studiato gli schemi, e negli schemi si accende la tua pedina.</p>
+    const dl = finestra(`<h2>Chi sei?</h2><p class="tenue">Serve una volta sola: l'allenatore vedrà le tue risposte alle convocazioni e gli schemi che hai studiato, e negli schemi si accende la tua pedina.</p>
       ${nomi.length ? `<div class="scegli-nome">${nomi.map(n => `<button type="button" class="btn" data-nome="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
       <form class="dist-agg"><input name="altro" maxlength="30" placeholder="${nomi.length ? 'Non sei in elenco? Scrivi il tuo nome' : 'Il tuo nome e cognome'}" aria-label="Il tuo nome"><button class="btn primario">Ok</button></form>
       <div class="finestra-azioni"><button type="button" class="btn ghost" data-chiudi>Annulla</button></div>`);
@@ -1267,6 +1268,85 @@ async function caricaStudiato(s, box) {
     ${attuali.length ? `<ul class="chi-si">${attuali.map(r => `<li>✓ ${esc(r.nome)} <small class="tenue">${quando(r.quando)}</small></li>`).join('')}</ul>` : '<p class="tenue">Ancora nessuno.</p>'}
     ${vecchi.length ? `<p class="tenue piccolo">Avevano studiato la versione precedente: ${vecchi.map(r => esc(r.nome)).join(', ')}.</p>` : ''}
     ${mancano.length ? `<p class="chi-no"><b>Mancano:</b> ${mancano.map(esc).join(', ')}</p>` : ''}`;
+}
+
+// ───────────────────────── risposta alla convocazione ─────────────────────────
+// i convocati dicono se ci sono; le risposte vanno nello stesso Foglio Google di «Ho studiato» (scheda Presenze)
+const PRESENZE_KEY = 'fgs-presenze';
+const RISPOSTE = { si: 'Ci sono', forse: 'Forse', no: 'Non ci sono' };
+const leggiPresenze = () => { try { return JSON.parse(localStorage.getItem(PRESENZE_KEY) || '{}'); } catch { return {}; } };
+const ioNome = () => leggiIo() || st.ruolo?.nome || '';
+const stessoNome = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const convocato = (p, nome) => !!nome && p.convocati.some(n => stessoNome(n, nome));
+// riquadro per il giocatore, sotto la fascia della prossima partita e nella distinta
+function montaPresenza(el, p) {
+  if (!el) return;
+  if (!SQ.studiati || st.editor || !p.convocati.length) { el.hidden = true; return; }
+  let scelta = null; // risposta che si sta scrivendo (forse/no con il motivo)
+  const disegna = () => {
+    const nome = ioNome();
+    if (!nome) {
+      el.hidden = false;
+      el.innerHTML = `<p><b>Sei tra i convocati?</b> Dimmi chi sei per rispondere all'allenatore.</p><button class="btn primario" data-p="chi">Chi sei?</button>`;
+      return;
+    }
+    if (!convocato(p, nome)) { el.hidden = true; el.innerHTML = ''; return; }
+    const mia = leggiPresenze()[p.id], att = scelta || mia?.r || '';
+    el.hidden = false;
+    el.innerHTML = `<p><b>${mia ? 'La tua risposta' : `Ci sei, ${esc(nome.split(/\s+/)[0])}?`}</b>${mia && !scelta ? ' <small class="tenue">puoi cambiarla fino alla partita</small>' : ''}</p>
+      <div class="pres-scelte" role="group" aria-label="Risposta alla convocazione">${Object.keys(RISPOSTE).map(k => `<button type="button" class="pres-btn pres-${k}" data-p="${k}" aria-pressed="${att === k}">${{ si: '✓ Ci sono', forse: '? Forse', no: '✗ No' }[k]}</button>`).join('')}</div>
+      ${scelta ? `<form class="pres-motivo"><input name="motivo" maxlength="80" placeholder="Motivo (facoltativo): lavoro, infortunio…" aria-label="Motivo" value="${esc(mia?.r === scelta ? mia.m || '' : '')}"><button class="btn primario">Invia</button></form>`
+        : mia?.m ? `<small class="tenue">Motivo: ${esc(mia.m)}</small>` : ''}
+      <small class="tenue">Rispondi come ${esc(nome)}. <button type="button" class="link" data-p="cambia">Non sei tu?</button></small>`;
+    $('[name=motivo]', el)?.focus();
+  };
+  const invia = async (r, motivo = '') => {
+    const nome = ioNome(); if (!nome) return;
+    $$('button', el).forEach(b => { b.disabled = true; });
+    try {
+      // richiesta «semplice» (testo): Google non accetta le richieste con controllo preventivo
+      await fetch(SQ.studiati, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ tipo: 'presenza', nome, partita: p.id, avversario: p.avversario, data: p.data, risposta: r, motivo: motivo.trim().slice(0, 80) }) });
+    } catch { toast('Non inviata: controlla la connessione e riprova', 'errore'); disegna(); return; }
+    const m = leggiPresenze(); m[p.id] = { r, m: motivo.trim().slice(0, 80) };
+    try { localStorage.setItem(PRESENZE_KEY, JSON.stringify(m)); } catch { /* niente */ }
+    scelta = null; disegna();
+    toast(r === 'si' ? `Perfetto, ${nome.split(/\s+/)[0]}: l'allenatore sa che ci sei.` : 'Risposta inviata all\'allenatore.');
+  };
+  el.onclick = async e => {
+    const b = e.target.closest('[data-p]'); if (!b) return;
+    e.preventDefault();
+    const k = b.dataset.p;
+    if (k === 'chi' || k === 'cambia') { await chiediNome(); scelta = null; disegna(); }
+    else if (k === 'si') invia('si');
+    else { scelta = scelta === k ? null : k; disegna(); }
+  };
+  el.onsubmit = e => { e.preventDefault(); if (scelta) invia(scelta, e.target.motivo?.value || ''); };
+  disegna();
+}
+// riepilogo per l'allenatore nella distinta: chi c'è, chi forse, chi no e chi non ha risposto
+async function caricaPresenze(p, box) {
+  if (!box) return;
+  let righe;
+  try { const r = await fetch(`${SQ.studiati}?partita=${encodeURIComponent(p.id)}&t=${Date.now()}`); righe = (await r.json()).righe || []; }
+  catch { box.innerHTML = '<h2>Risposte</h2><p class="tenue">Registro non raggiungibile.</p>'; return; }
+  if (!box.isConnected) return;
+  const ultima = new Map(); // per giocatore, la risposta più recente
+  for (const r of righe) { if (!RISPOSTE[r.risposta]) continue; const k = r.nome.trim().toLowerCase(), q = ultima.get(k); if (!q || r.quando > q.quando) ultima.set(k, r); }
+  const di = n => ultima.get(n.trim().toLowerCase());
+  const gruppo = k => p.convocati.filter(n => di(n)?.risposta === k);
+  const senza = p.convocati.filter(n => !di(n));
+  const voce = n => { const r = di(n); return `<li>${esc(n)}${r?.motivo ? ` <small class="tenue">· ${esc(r.motivo)}</small>` : ''}</li>`; };
+  const blocco = (k, nomi, titolo) => nomi.length ? `<div class="pres-gruppo pres-${k}"><h3>${titolo} <span>${nomi.length}</span></h3><ul>${nomi.map(voce).join('')}</ul></div>` : '';
+  box.innerHTML = `<h2>Risposte <span>${p.convocati.length - senza.length}/${p.convocati.length}</span><button class="btn ghost piccolo" data-a="ricarica-presenze">Aggiorna</button></h2>
+    <div class="pres-gruppi">${blocco('si', gruppo('si'), '✓ Ci sono')}${blocco('forse', gruppo('forse'), '? Forse')}${blocco('no', gruppo('no'), '✗ Non ci sono')}${blocco('nessuna', senza, '– Senza risposta')}</div>
+    ${!righe.length ? '<p class="tenue piccolo">Le risposte arrivano dopo «Pubblica sul sito»: i convocati le danno dal telefono.</p>' : ''}`;
+  // segno accanto ai nomi spuntati nel modulo della distinta
+  $$('.dist-conv label', box.closest('.dist-pagina') || document).forEach(l => {
+    const n = $('input', l)?.value || '', r = di(n);
+    $('.pres-segno', l)?.remove();
+    if (l.classList.contains('on')) l.insertAdjacentHTML('beforeend', `<i class="pres-segno pres-${r ? r.risposta : 'nessuna'}" title="${r ? RISPOSTE[r.risposta] : 'Senza risposta'}">${r ? { si: '✓', forse: '?', no: '✗' }[r.risposta] : '–'}</i>`);
+  });
 }
 
 // ───────────────────────── vista: schema ─────────────────────────
@@ -2357,6 +2437,7 @@ function vistaPartite(id) {
     ${P ? `<div class="avv-scheda dist-pagina">
       <div class="avv-testa"><a class="btn ghost piccolo solo-stretto" href="#/partite">${ICO.indietroLista}Elenco</a>${ed ? '<span class="stato-salv avv-stato" aria-live="polite"></span>' : '<span class="spazio"></span>'}
         <button class="btn ghost piccolo solo-largo" data-a="stampa-partita">Stampa</button><button class="btn piccolo" data-a="immagine-partita">Immagine</button>${ed ? '<button class="btn ghost piccolo pericolo" data-a="elimina-partita">Elimina</button>' : ''}</div>
+      ${ed && SQ.studiati && P.convocati.length ? '<section class="pres-riepilogo"><h2>Risposte</h2><p class="tenue">Carico…</p></section>' : ''}
       ${ed ? `<div class="dist-form">
         <label class="campo-form dist-avv">Avversario<input name="avversario" value="${esc(P.avversario)}" maxlength="60" list="dl-avversari"></label>
         <datalist id="dl-avversari">${(avvMemo || []).map(v => `<option value="${esc(v.nome)}">`).join('')}</datalist>
@@ -2381,7 +2462,7 @@ function vistaPartite(id) {
           ${st.schemi.length ? `<div class="avv-scelte">${st.schemi.map(s => `<label class="avv-scelta${P.schemi.includes(s.id) ? ' on' : ''}"><input type="checkbox" name="schema" value="${esc(s.id)}"${P.schemi.includes(s.id) ? ' checked' : ''}>${anteprimaSVG(s)}<span>${esc(s.titolo)}</span></label>`).join('')}</div>` : '<p class="tenue">Ancora nessuno schema.</p>'}
         </div>
         <label class="campo-form">Note<textarea name="note" rows="3" placeholder="Divisa, trasferta, cose da ricordare…">${esc(P.note)}</textarea></label>
-      </div>` : distintaMarkup(P)}
+      </div>` : `<div class="presenza" hidden></div>${distintaMarkup(P)}`}
     </div>` : `<div class="avv-scheda avv-vuota solo-largo"><p class="tenue">${ordinate.length ? 'Scegli una partita dall\'elenco.' : ''}</p></div>`}
   </section>`;
   const clic = e => {
@@ -2395,6 +2476,7 @@ function vistaPartite(id) {
       e.preventDefault(); const inp = $('[name=nuovo-conv]', app), n = inp.value.trim().slice(0, 30); if (!n) return;
       if (!P.convocati.includes(n)) P.convocati.push(n); salvaPresto(); salvaOra().then(() => vistaPartite(P.id));
     } else if (a === 'agg-quintetto' && P) { P.quintetti.push({ nome: `Quintetto ${P.quintetti.length + 1}`, modulo: st.rosa.modulo, ruoli: {} }); salvaPresto(); salvaOra().then(() => vistaPartite(P.id)); }
+    else if (a === 'ricarica-presenze' && P) { $('.pres-riepilogo', app).innerHTML = '<h2>Risposte</h2><p class="tenue">Carico…</p>'; caricaPresenze(P, $('.pres-riepilogo', app)); }
     else if (a === 'immagine-partita' && P) mostraImmagine(immagineDistinta(P), nomeFile('distinta ' + P.avversario + ' ' + (P.data || '')));
     else if (a === 'stampa-partita' && P) {
       const el = document.createElement('div'); el.className = 'stampa stampa-distinta'; el.innerHTML = distintaMarkup(P);
@@ -2408,7 +2490,7 @@ function vistaPartite(id) {
     const t = e.target, q = t.closest('[data-q]');
     if (['avversario', 'luogo', 'note'].includes(t.name)) P[t.name] = t.name === 'note' ? t.value : t.value.trim();
     else if (['data', 'ora', 'ritrovo'].includes(t.name)) P[t.name] = t.value;
-    else if (t.name === 'conv') { P.convocati = $$('[name=conv]:checked', app).map(x => x.value); t.closest('label').classList.toggle('on', t.checked); $('.conta-conv', app).textContent = P.convocati.length; $('#dl-conv', app).innerHTML = P.convocati.map(n => `<option value="${esc(n)}">`).join(''); }
+    else if (t.name === 'conv') { P.convocati = $$('[name=conv]:checked', app).map(x => x.value); t.closest('label').classList.toggle('on', t.checked); if (!t.checked) $('.pres-segno', t.closest('label'))?.remove(); $('.conta-conv', app).textContent = P.convocati.length; $('#dl-conv', app).innerHTML = P.convocati.map(n => `<option value="${esc(n)}">`).join(''); }
     else if (t.name === 'schema') { P.schemi = $$('[name=schema]:checked', app).map(x => x.value); t.closest('.avv-scelta').classList.toggle('on', t.checked); }
     else if (q && t.name === 'q-nome') P.quintetti[+q.dataset.q].nome = t.value.trim() || `Quintetto ${+q.dataset.q + 1}`;
     else if (q && t.name === 'q-modulo') {
@@ -2426,6 +2508,7 @@ function vistaPartite(id) {
   };
   const invio = e => { if (e.key === 'Enter' && e.target.name === 'nuovo-conv') { e.preventDefault(); $('[data-a=agg-conv]', app).click(); } };
   app.addEventListener('click', clic); app.addEventListener('input', input); app.addEventListener('change', input); app.addEventListener('keydown', invio);
+  if (P) { montaPresenza($('.presenza', app), P); if (ed && SQ.studiati && P.convocati.length) caricaPresenze(P, $('.pres-riepilogo', app)); }
   const allaChiusura = () => { if (sporca) salvaDati(st.schemi, st.rosa, true, lista).catch(() => {}); };
   addEventListener('pagehide', allaChiusura);
   pulisci = () => { attivo = false; if (sporca) salvaOra(); app.removeEventListener('click', clic); app.removeEventListener('input', input); app.removeEventListener('change', input); app.removeEventListener('keydown', invio); removeEventListener('pagehide', allaChiusura); };
