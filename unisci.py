@@ -5,7 +5,8 @@
 - uno schema cambiato da una parte sola prende quella versione;
 - cambiato da entrambe: vince la modifica più recente (campo «aggiornato»);
 - cancellato da una parte e cambiato dall'altra: resta quello cambiato;
-- rosa: vince chi l'ha cambiata (se entrambi, quella di chi pubblica dopo).
+- rosa: vince chi l'ha cambiata (se entrambi, quella di chi pubblica dopo);
+- distinte delle partite: come gli schemi.
 
 Usato anche da git come «merge driver» per schemi.json:
     python3 unisci.py %O %A %B   (antenato, nostra versione, loro versione)
@@ -48,6 +49,9 @@ def unisci(base, mio, loro):
     out["rosa"] = loro.get("rosa") if rm == rb else mio.get("rosa")
     if out["rosa"] is None:
         out.pop("rosa")
+    # distinte delle partite: stessa regola degli schemi
+    if "partite" in mio or "partite" in loro:
+        out["partite"] = unisci({"schemi": base.get("partite", [])}, {"schemi": mio.get("partite", [])}, {"schemi": loro.get("partite", [])})["schemi"]
     return out
 
 

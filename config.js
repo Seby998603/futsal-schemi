@@ -5,6 +5,8 @@ window.SQUADRA = {
   // repository GitHub del sito: qui pubblica l'allenatore quando entra dal sito con la password
   repo: "Seby998603/futsal-schemi",
   ramo: "main",
+  // indirizzo dell'app web Google che registra «Ho studiato questo schema» (vuoto = pulsante nascosto)
+  studiati: "",
   colori: {
     giocatore: "#ffffff",       // maglia giocatori di movimento
     bordoGiocatore: "#0b1d5c",

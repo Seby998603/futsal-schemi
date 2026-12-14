@@ -54,6 +54,7 @@ const ICO = {
   gesso: '<svg viewBox="0 0 24 24"><path d="M3 5h18v12H3z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 20h12M7 13l3-3 2 2 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   loop: '<svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg>',
   proietta: '<svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg>',
+  video: '<svg viewBox="0 0 24 24"><path d="M4 6h11a2 2 0 0 1 2 2v1.5l4-2.5v10l-4-2.5V16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/></svg>',
   chiudi: '<svg viewBox="0 0 24 24"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z"/></svg>',
   condividi: '<svg viewBox="0 0 24 24"><path d="M12 3 7.5 7.5 8.9 8.9 11 6.8V15h2V6.8l2.1 2.1 1.4-1.4zM5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6h-2v6H7v-6z"/></svg>',
   indietroLista: '<svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>',
@@ -101,7 +102,7 @@ function impostaGesso(on) {
   $$('[data-p=gesso], [data-a=gesso]').forEach(b => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
 }
 const leggiNomi = () => { try { return localStorage.getItem(NOMI_KEY) !== '0'; } catch { return true; } };
-const st = { schemi: [], rosa: { giocatori: [], quintetto: {} }, nomiOn: leggiNomi(), riordina: false, editor: false, ruolo: leggiRuolo(), filtro: 'tutte', cerca: '', velocita: 1, loop: false, strumento: 'sposta', dirty: false };
+const st = { schemi: [], partite: [], rosa: { giocatori: [], quintetto: {} }, nomiOn: leggiNomi(), riordina: false, editor: false, ruolo: leggiRuolo(), filtro: 'tutte', cerca: '', velocita: 1, loop: false, strumento: 'sposta', dirty: false };
 const app = document.getElementById('app');
 let pulisci = null, hashPrec = location.hash, ignoraHash = false;
 
@@ -159,10 +160,41 @@ function normalizza(s) {
       .map(x => Array.isArray(x.c) ? x : (({ c, ...r }) => r)(x)),
     segni: (Array.isArray(f.segni) ? f.segni : []).filter(g => g && ((g.tipo === 'zona' && [g.x, g.y, g.w, g.h].every(Number.isFinite)) || (g.tipo === 'testo' && Array.isArray(g.p) && g.t) || (g.tipo === 'blocco' && Array.isArray(g.p) && Number.isFinite(g.a)))),
     ...(ORDINE.includes(f.palla) && f.palla !== 'palla' ? { palla: f.palla } : {}),
+    ...(linkVideo(f.video) ? { video: linkVideo(f.video) } : {}),
   }));
   return { id: String(s.id || uid()), titolo: String(s.titolo || 'Senza titolo'), categoria: CATEGORIE.some(c => c.id === s.categoria) ? s.categoria : 'inattive',
     campo: s.campo === 'intero' ? 'intero' : 'meta', descrizione: String(s.descrizione || ''), pedine: ordinaPedine(pedine), fasi, aggiornato: s.aggiornato || '',
-    nomi: Object.fromEntries(RUOLI.map(([r]) => [r, String(s.nomi?.[r] || '').trim().slice(0, 30)]).filter(([, n]) => n)), evidenza: s.evidenza === true };
+    nomi: Object.fromEntries(RUOLI.map(([r]) => [r, String(s.nomi?.[r] || '').trim().slice(0, 30)]).filter(([, n]) => n)), evidenza: s.evidenza === true,
+    ...(linkVideo(s.video) ? { video: linkVideo(s.video) } : {}) };
+}
+// video: link a YouTube o Google Drive (solo indirizzi https)
+const linkVideo = v => { const t = String(v || '').trim(); return /^https:\/\/[^\s"<>]+$/i.test(t) ? t.slice(0, 500) : ''; };
+function incorporaVideo(url) {
+  let u; try { u = new URL(url); } catch { return null; }
+  const h = u.hostname.replace(/^(www|m)\./, '');
+  const sec = t => { if (!t) return 0; const m = String(t).match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/); return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0; };
+  let yt = null;
+  if (h === 'youtu.be') yt = u.pathname.slice(1).split('/')[0];
+  else if (h.endsWith('youtube.com')) yt = u.searchParams.get('v') || (u.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]{6,})/) || [])[1];
+  if (yt && /^[\w-]{6,}$/.test(yt)) {
+    const inizio = sec(u.searchParams.get('t') || u.searchParams.get('start'));
+    return `https://www.youtube-nocookie.com/embed/${yt}?rel=0&playsinline=1${inizio ? '&start=' + inizio : ''}`;
+  }
+  const drive = h === 'drive.google.com' && (u.pathname.match(/\/file\/d\/([\w-]+)/) || [])[1];
+  if (drive) return `https://drive.google.com/file/d/${drive}/preview`;
+  return null;
+}
+function apriVideo(url, titolo) {
+  const emb = incorporaVideo(url);
+  if (!emb) { window.open(url, '_blank', 'noopener'); return; }
+  const dl = document.createElement('dialog'); dl.className = 'finestra finestra-video';
+  dl.innerHTML = `<div class="video-testa"><h2>${esc(titolo)}</h2><button class="btn ghost" data-a="chiudi">${ICO.chiudi}Chiudi</button></div>
+    <div class="video-box"><iframe src="${esc(emb)}" title="${esc(titolo)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+    <p class="tenue piccolo"><a href="${esc(url)}" target="_blank" rel="noopener">Apri il video in un'altra finestra</a></p>`;
+  document.body.append(dl); dl.showModal();
+  $('[data-a=chiudi]', dl).addEventListener('click', () => dl.close());
+  dl.addEventListener('click', e => { if (e.target === dl) dl.close(); });
+  dl.addEventListener('close', () => dl.remove());
 }
 
 function normalizzaRosa(r) {
@@ -177,14 +209,34 @@ function nomiDi(s) {
   for (const p of s.pedine) if (p.tipo === 'noi') { const n = s.nomi?.[p.id] || st.rosa.quintetto[p.id]; if (n) out[p.id] = n; }
   return out;
 }
-async function salvaDati(schemi, rosa = st.rosa, keepalive = false) {
-  if (st.web) { st.schemi = schemi; st.rosa = rosa; scriviLavoro(); return; }
-  const r = await apiPost('api/salva', { versione: 1, squadra: SQ.nome, rosa, schemi, _base: st.versione || undefined }, keepalive);
-  st.schemi = schemi; st.rosa = rosa;
+async function salvaDati(schemi, rosa = st.rosa, keepalive = false, partite = st.partite) {
+  if (st.web) { st.schemi = schemi; st.rosa = rosa; st.partite = partite; scriviLavoro(); return; }
+  const r = await apiPost('api/salva', { versione: 1, squadra: SQ.nome, rosa, schemi, partite, _base: st.versione || undefined }, keepalive);
+  st.schemi = schemi; st.rosa = rosa; st.partite = partite;
   if (r.versione) st.versione = r.versione;
   // nel frattempo l'allenatore ha pubblicato dal sito: il server ha unito le due versioni
-  if (r.dati) { st.schemi = (r.dati.schemi || []).map(normalizza); st.rosa = normalizzaRosa(r.dati.rosa); toast('Aggiunte anche le modifiche arrivate dal sito'); }
+  if (r.dati) { applicaDati(r.dati); toast('Aggiunte anche le modifiche arrivate dal sito'); }
 }
+function applicaDati(j) {
+  st.schemi = (Array.isArray(j.schemi) ? j.schemi : []).map(normalizza);
+  st.rosa = normalizzaRosa(j.rosa);
+  st.partite = (Array.isArray(j.partite) ? j.partite : []).map(normPartita);
+}
+// distinta della partita: convocati, quintetti e schemi da usare (va sul sito come la rosa)
+function normPartita(p) {
+  const testo = (v, n) => String(v || '').trim().slice(0, n);
+  const nomi = v => [...new Set((Array.isArray(v) ? v : []).map(x => testo(x, 30)).filter(Boolean))];
+  return { id: String(p?.id || uid()), avversario: testo(p?.avversario, 60) || 'Avversario',
+    data: /^\d{4}-\d{2}-\d{2}$/.test(p?.data) ? p.data : '', ora: /^\d{2}:\d{2}$/.test(p?.ora) ? p.ora : '', ritrovo: /^\d{2}:\d{2}$/.test(p?.ritrovo) ? p.ritrovo : '',
+    luogo: testo(p?.luogo, 80), convocati: nomi(p?.convocati).slice(0, 25),
+    quintetti: (Array.isArray(p?.quintetti) ? p.quintetti : []).slice(0, 4).map((q, i) => ({ nome: testo(q?.nome, 30) || `Quintetto ${i + 1}`,
+      ruoli: Object.fromEntries(RUOLI.map(([r]) => [r, testo(q?.ruoli?.[r], 30)]).filter(([, n]) => n)) })),
+    schemi: (Array.isArray(p?.schemi) ? p.schemi : []).map(String), note: testo(p?.note, 1500), aggiornato: p?.aggiornato || '' };
+}
+const fmtGiorno = d => d ? new Date(d + 'T12:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }) : '';
+const oggiISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const prossimaPartita = () => st.partite.filter(p => p.data && p.data >= oggiISO()).sort((a, b) => (a.data + a.ora).localeCompare(b.data + b.ora))[0] || null;
+const rigaPartita = p => [fmtGiorno(p.data), p.ora && 'ore ' + p.ora, p.luogo, p.ritrovo && 'ritrovo ' + p.ritrovo].filter(Boolean).join(' · ');
 
 // ───────────────────────── allenatore dal sito ─────────────────────────
 // Sul sito l'allenatore entra con la sua password: questa sblocca la chiave GitHub (cifrata in allenatore.json)
@@ -204,7 +256,9 @@ function unisciSchemi(base, mio, loro) {
   const ord = d => (d.schemi || []).map(x => x.id), ob = ord(base), om = ord(mio), ol = ord(loro);
   const primo = om.join() !== ob.join() && ol.join() === ob.join() ? om : ol;
   const ordine = [...new Set([...primo, ...ol, ...om])].filter(i => tenuti.has(i));
-  return { ...loro, schemi: ordine.map(i => tenuti.get(i)), rosa: c(mio.rosa) === c(base.rosa) ? loro.rosa : mio.rosa };
+  const out = { ...loro, schemi: ordine.map(i => tenuti.get(i)), rosa: c(mio.rosa) === c(base.rosa) ? loro.rosa : mio.rosa };
+  if (mio.partite || loro.partite) out.partite = unisciSchemi({ schemi: base.partite || [] }, { schemi: mio.partite || [] }, { schemi: loro.partite || [] }).schemi;
+  return out;
 }
 const b64 = u8 => { let t = ''; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const daB64 = t => Uint8Array.from(atob(t.replace(/\s/g, '')), ch => ch.charCodeAt(0));
@@ -244,33 +298,33 @@ const leggiLavoro = () => { try { return JSON.parse(localStorage.getItem(LAVORO_
 let lavoro = null; // { base: com'è sul sito, sha, schemi, rosa }
 function scriviLavoro() {
   if (!lavoro) return;
-  lavoro.schemi = st.schemi; lavoro.rosa = st.rosa; lavoro.quando = Date.now();
+  lavoro.schemi = st.schemi; lavoro.rosa = st.rosa; lavoro.partite = st.partite; lavoro.quando = Date.now();
   try { localStorage.setItem(LAVORO_KEY, JSON.stringify(lavoro)); } catch { toast('Memoria del telefono piena: pubblica subito per non perdere le modifiche', 'errore'); }
 }
 // all'ingresso: si parte da com'è il sito adesso, più le modifiche non pubblicate rimaste su questo dispositivo
 async function caricaComeAllenatore() {
   const { dati, sha } = await leggiDaGitHub();
   const prec = leggiLavoro();
-  let schemi = dati.schemi || [], rosa = dati.rosa;
+  let attuali = dati;
   if (prec?.base && prec.schemi) {
-    const mio = { ...prec.base, schemi: prec.schemi, rosa: prec.rosa };
-    if (canonico(mio) !== canonico(prec.base)) { const u = unisciSchemi(prec.base, mio, dati); schemi = u.schemi; rosa = u.rosa; }
+    const mio = { ...prec.base, schemi: prec.schemi, rosa: prec.rosa, partite: prec.partite || prec.base.partite || [] };
+    if (canonico(mio) !== canonico({ ...prec.base, partite: prec.base.partite || [] })) attuali = unisciSchemi(prec.base, mio, dati);
   }
   lavoro = { base: dati, sha };
-  st.schemi = schemi.map(normalizza); st.rosa = normalizzaRosa(rosa);
+  applicaDati(attuali);
   scriviLavoro();
 }
 async function pubblicaDalSito() {
   for (let tentativo = 0; ; tentativo++) {
     const { dati: remoto, sha } = await leggiDaGitHub();
-    const mio = { versione: 1, squadra: SQ.nome, rosa: st.rosa, schemi: st.schemi };
+    const mio = { versione: 1, squadra: SQ.nome, rosa: st.rosa, schemi: st.schemi, partite: st.partite };
     const finale = sha === lavoro.sha ? mio : unisciSchemi(lavoro.base, mio, remoto);
     const testo = JSON.stringify(finale, null, 1);
     const quando = new Date().toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     try {
       const r = await gh('contents/schemi.json', { method: 'PUT', body: JSON.stringify({ message: `Aggiornamento schemi dall'allenatore ${quando}`, content: b64(new TextEncoder().encode(testo)), sha, branch: SQ.ramo || 'main' }) });
       lavoro = { base: finale, sha: r.content.sha };
-      st.schemi = finale.schemi.map(normalizza); st.rosa = normalizzaRosa(finale.rosa);
+      applicaDati(finale);
       scriviLavoro();
       return;
     } catch (err) { if (err.stato !== 409 || tentativo >= 2) throw err; }
@@ -828,9 +882,10 @@ function vistaLista() {
   app.innerHTML = `<section class="lista${st.riordina ? ' riordino' : ''}">
     <div class="lista-testa">
       <div><h1>Schemi</h1><p class="tenue">${st.schemi.length === 1 ? '1 schema' : st.schemi.length + ' schemi'}${catUsate.length > 1 ? ` in ${catUsate.length} categorie` : ''}${(n => n ? ` · <strong class="conta-novita">${n === 1 ? '1 novità' : n + ' novità'}</strong>` : '')(st.schemi.filter(novita).length)}</p></div>
-      ${!st.editor ? `<div class="azioni"><a class="btn" href="#/lavagna">Lavagna tattica</a></div>` : ''}
+      ${!st.editor ? `<div class="azioni">${st.partite.length ? '<a class="btn" href="#/partite">Partite</a>' : ''}<a class="btn" href="#/lavagna">Lavagna tattica</a></div>` : ''}
       ${st.editor ? `<div class="azioni">
         <a class="btn" href="#/lavagna">Lavagna tattica</a>
+        <a class="btn ghost" href="#/partite">Partite</a>
         <a class="btn ghost" href="#/rosa">Rosa</a>
         ${st.web ? '' : `<a class="btn ghost" href="#/avversari">Avversari</a>
         <a class="btn ghost" href="#/cronologia">Cronologia</a>`}
@@ -865,7 +920,9 @@ function vistaLista() {
     const tutte = st.filtro === 'tutte';
     // fascia novità: gli schemi nuovi o aggiornati da quando il giocatore li ha visti
     const nuovi = tutte && !q ? st.schemi.filter(novita) : [];
-    let html = nuovi.length ? `<section class="fascia-novita" aria-label="Novità"><h2>Novità</h2><div class="novita-lista">${nuovi.map(s => `<a class="novita-voce" href="#/s/${encodeURIComponent(s.id)}"><span class="novita">${novita(s)}</span><strong>${esc(s.titolo)}</strong><em class="cat cat-${s.categoria}">${iconaCat(s.categoria)}${esc(nomeCat(s.categoria))}</em></a>`).join('')}</div></section>` : '';
+    const pp = tutte && !q ? prossimaPartita() : null;
+    let html = pp ? `<a class="fascia-partita" href="#/partite/${encodeURIComponent(pp.id)}"><small>Prossima partita</small><strong>vs ${esc(pp.avversario)}</strong><span>${esc(rigaPartita(pp))}</span>${pp.convocati.length ? `<em>${pp.convocati.length} convocati · vedi la distinta</em>` : ''}</a>` : '';
+    html += nuovi.length ? `<section class="fascia-novita" aria-label="Novità"><h2>Novità</h2><div class="novita-lista">${nuovi.map(s => `<a class="novita-voce" href="#/s/${encodeURIComponent(s.id)}"><span class="novita">${novita(s)}</span><strong>${esc(s.titolo)}</strong><em class="cat cat-${s.categoria}">${iconaCat(s.categoria)}${esc(nomeCat(s.categoria))}</em></a>`).join('')}</div></section>` : '';
     html += ev.length ? `<section class="gruppo evidenza"><h2>In evidenza <span>${ev.length}</span></h2>${griglia(ev, tutte)}</section>` : '';
     if (resto.length) {
       if (vis.length <= 6 || !tutte) html += ev.length ? `<section class="gruppo"><h2>${tutte ? 'Tutti gli altri' : esc(nomeCat(st.filtro))} <span>${resto.length}</span></h2>${griglia(resto, tutte)}</section>` : griglia(resto, tutte);
@@ -916,7 +973,8 @@ async function aggiornaDaPubblicare() {
         const comuniOra = st.schemi.map(s => s.id).filter(i => prima.has(i)), comuniSito = (j.sito.schemi || []).map(s => s.id).filter(i => dopo.has(i));
         dp = { noto: true, nuovi: [...dopo.keys()].filter(i => !prima.has(i)), modificati: [...dopo.keys()].filter(i => prima.has(i) && prima.get(i) !== dopo.get(i)),
           eliminati: [...prima.keys()].filter(i => !dopo.has(i)).length, ordine: comuniOra.join() !== comuniSito.join(),
-          rosa: ordina(normalizzaRosa(j.sito.rosa)) !== ordina(st.rosa) };
+          rosa: ordina(normalizzaRosa(j.sito.rosa)) !== ordina(st.rosa),
+          partite: ordina((j.sito.partite || []).map(normPartita)) !== ordina(st.partite) };
       }
     }
   } catch { /* resta com'era */ }
@@ -924,11 +982,11 @@ async function aggiornaDaPubblicare() {
 }
 function segnaPubblica() {
   const b = $('[data-a=pubblica]', app); if (!b || !dp?.noto) return;
-  const n = dp.nuovi.length + dp.modificati.length + dp.eliminati + (dp.rosa ? 1 : 0) + (dp.ordine ? 1 : 0);
+  const n = dp.nuovi.length + dp.modificati.length + dp.eliminati + (dp.rosa ? 1 : 0) + (dp.ordine ? 1 : 0) + (dp.partite ? 1 : 0);
   b.classList.toggle('attenzione', n > 0);
   b.textContent = n ? `Pubblica sul sito (${n})` : 'Pubblica sul sito';
   const dett = [dp.nuovi.length && `${dp.nuovi.length} ${dp.nuovi.length === 1 ? 'schema nuovo' : 'schemi nuovi'}`, dp.modificati.length && `${dp.modificati.length} ${dp.modificati.length === 1 ? 'modificato' : 'modificati'}`,
-    dp.eliminati && `${dp.eliminati} ${dp.eliminati === 1 ? 'eliminato' : 'eliminati'}`, dp.rosa && 'rosa cambiata', dp.ordine && 'ordine cambiato'].filter(Boolean).join(', ');
+    dp.eliminati && `${dp.eliminati} ${dp.eliminati === 1 ? 'eliminato' : 'eliminati'}`, dp.rosa && 'rosa cambiata', dp.ordine && 'ordine cambiato', dp.partite && 'distinte cambiate'].filter(Boolean).join(', ');
   b.title = n ? `Non ancora sul sito: ${dett}` : 'Il sito è aggiornato';
 }
 
@@ -1083,6 +1141,60 @@ async function mostraImmagine(promessa, nomeFile) {
 }
 const nomeFile = t => (String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'schema') + '.png';
 
+// ───────────────────────── «Ho studiato questo schema» ─────────────────────────
+// i giocatori segnano gli schemi studiati; il registro è un Foglio Google (indirizzo in config.js, voce «studiati»)
+const IO_KEY = 'fgs-io', STUDIATI_KEY = 'fgs-studiati';
+const leggiIo = () => { try { return localStorage.getItem(IO_KEY) || ''; } catch { return ''; } };
+const leggiStudiati = () => { try { return JSON.parse(localStorage.getItem(STUDIATI_KEY) || '{}'); } catch { return {}; } };
+function chiediNome() {
+  return new Promise(fine => {
+    const nomi = st.rosa.giocatori;
+    const dl = finestra(`<h2>Chi sei?</h2><p class="tenue">Serve una volta sola: l'allenatore vedrà chi ha studiato gli schemi.</p>
+      ${nomi.length ? `<div class="scegli-nome">${nomi.map(n => `<button type="button" class="btn" data-nome="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
+      <form class="dist-agg"><input name="altro" maxlength="30" placeholder="${nomi.length ? 'Non sei in elenco? Scrivi il tuo nome' : 'Il tuo nome e cognome'}" aria-label="Il tuo nome"><button class="btn primario">Ok</button></form>
+      <div class="finestra-azioni"><button type="button" class="btn ghost" data-chiudi>Annulla</button></div>`);
+    let scelto = '';
+    const ok = n => { scelto = n.trim().slice(0, 30); if (!scelto) return; try { localStorage.setItem(IO_KEY, scelto); } catch { /* niente */ } dl.close(); };
+    dl.addEventListener('click', e => { const b = e.target.closest('[data-nome]'); if (b) ok(b.dataset.nome); });
+    $('form', dl).addEventListener('submit', e => { e.preventDefault(); ok(e.target.altro.value); });
+    dl.addEventListener('close', () => fine(scelto));
+  });
+}
+async function segnaStudiato(s) {
+  const nome = leggiIo() || await chiediNome(); if (!nome) return false;
+  try {
+    // richiesta «semplice» (testo): Google non accetta le richieste con controllo preventivo
+    await fetch(SQ.studiati, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ nome, schema: s.id, titolo: s.titolo, versione: s.aggiornato || '' }) });
+  } catch { toast('Non inviato: controlla la connessione e riprova', 'errore'); return false; }
+  const m = leggiStudiati(); m[s.id] = s.aggiornato || ''; try { localStorage.setItem(STUDIATI_KEY, JSON.stringify(m)); } catch { /* niente */ }
+  toast(`Grazie ${nome.split(/\s+/)[0]}! L'allenatore lo vede.`);
+  return true;
+}
+function pannelloStudiato(s) {
+  if (!SQ.studiati) return '';
+  if (!st.editor) {
+    const v = leggiStudiati()[s.id], fatto = v !== undefined && v === (s.aggiornato || ''), cambiato = v !== undefined && !fatto;
+    return `<div class="studiato${fatto ? ' fatto' : ''}"><button class="btn${fatto ? '' : ' primario'}" data-a="studiato"${fatto ? ' disabled' : ''}>${fatto ? '✓ Studiato' : 'Ho studiato questo schema'}</button>
+      ${cambiato ? '<small class="tenue">Lo schema è cambiato dall\'ultima volta: riguardalo e segnalo di nuovo.</small>' : fatto ? `<small class="tenue">Segnato come ${esc(leggiIo())}. <button class="link" data-a="cambia-io">Non sei tu?</button></small>` : ''}</div>`;
+  }
+  return '<div class="studiato-chi"><h2>Chi l\'ha studiato</h2><p class="tenue">Carico…</p></div>';
+}
+async function caricaStudiato(s, box) {
+  let righe;
+  try { const r = await fetch(`${SQ.studiati}?schema=${encodeURIComponent(s.id)}&t=${Date.now()}`); righe = (await r.json()).righe || []; }
+  catch { box.innerHTML = '<h2>Chi l\'ha studiato</h2><p class="tenue">Registro non raggiungibile.</p>'; return; }
+  const ultimo = new Map(); // per giocatore, la conferma più recente
+  for (const r of righe) { const k = r.nome.trim().toLowerCase(), p = ultimo.get(k); if (!p || r.quando > p.quando) ultimo.set(k, r); }
+  const attuali = [...ultimo.values()].filter(r => r.versione === (s.aggiornato || '')), vecchi = [...ultimo.values()].filter(r => r.versione !== (s.aggiornato || ''));
+  const visti = new Set(attuali.map(r => r.nome.trim().toLowerCase()));
+  const mancano = st.rosa.giocatori.filter(n => !visti.has(n.trim().toLowerCase()));
+  const quando = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' }); };
+  box.innerHTML = `<h2>Chi l'ha studiato <span>${attuali.length}${st.rosa.giocatori.length ? '/' + st.rosa.giocatori.length : ''}</span></h2>
+    ${attuali.length ? `<ul class="chi-si">${attuali.map(r => `<li>✓ ${esc(r.nome)} <small class="tenue">${quando(r.quando)}</small></li>`).join('')}</ul>` : '<p class="tenue">Ancora nessuno.</p>'}
+    ${vecchi.length ? `<p class="tenue piccolo">Avevano studiato la versione precedente: ${vecchi.map(r => esc(r.nome)).join(', ')}.</p>` : ''}
+    ${mancano.length ? `<p class="chi-no"><b>Mancano:</b> ${mancano.map(esc).join(', ')}</p>` : ''}`;
+}
+
 // ───────────────────────── vista: schema ─────────────────────────
 function vistaSchema(id, faseIniz = 1) {
   const s = st.schemi.find(x => x.id === id);
@@ -1093,6 +1205,7 @@ function vistaSchema(id, faseIniz = 1) {
   app.innerHTML = `<section class="dettaglio">
     <div class="barra"><a class="btn ghost" href="#/">${ICO.indietroLista}Schemi</a><div class="spazio"></div>
       <button class="btn ghost solo-normale solo-largo" data-a="stampa" title="Stampa o salva in PDF tutte le fasi">Stampa</button>
+      ${s.video ? `<button class="btn ghost solo-normale" data-a="video" title="Guarda il video dello schema">${ICO.video}Video</button>` : ''}
       <button class="btn ghost solo-normale" data-a="immagine" title="Immagine di tutte le fasi, da mandare su WhatsApp">Immagine</button>
       <button class="btn ghost solo-normale" data-a="condividi">${ICO.condividi}Condividi</button>
       ${st.editor ? `<a class="btn ghost solo-normale solo-largo" href="#/copia/${encodeURIComponent(s.id)}">Duplica</a><a class="btn primario solo-normale" href="#/m/${encodeURIComponent(s.id)}">Modifica</a>` : ''}</div>
@@ -1101,7 +1214,7 @@ function vistaSchema(id, faseIniz = 1) {
         <button class="btn solo-proiezione" data-a="esci-proiezione">${ICO.chiudi}Esci</button>
         <div class="tabellone" aria-hidden="true"><small>Fase</small><span class="tb-n">01</span><span class="sep-t">/</span><span>${due(n)}</span></div></header>
       <div class="campo-host"></div>
-      <div class="fase-info" aria-live="polite"><span class="fase-n"></span><p class="fase-nota"></p></div>
+      <div class="fase-info" aria-live="polite"><span class="fase-n"></span><p class="fase-nota"></p><button class="btn piccolo video-fase" data-a="video-fase" hidden>${ICO.video}Video della fase</button></div>
       <div class="controlli-palco">${controlliMarkup(true)}</div>
     </div>
     <aside class="lato${n > 1 ? ' con-fasi' : ''}">
@@ -1110,6 +1223,7 @@ function vistaSchema(id, faseIniz = 1) {
         ${RUOLI.filter(([r]) => s.pedine.some(p => p.id === r)).map(([r, nome]) => `<button class="chip" data-ruolo="${r}" title="${esc(nome)}${nomi[r] ? ' – ' + esc(nomi[r]) : ''}" aria-pressed="false">${r}</button>`).join('')}
       </div>${Object.keys(nomi).length ? `<label class="interruttore"><input type="checkbox" name="mostra-nomi"${st.nomiOn ? ' checked' : ''}> Mostra i nomi sotto le pedine</label>` : ''}</div>
       ${s.descrizione ? `<p class="desc">${esc(s.descrizione).replace(/\n/g, '<br>')}</p>` : ''}
+      ${pannelloStudiato(s)}
       ${n > 1 ? `<div class="elenco-fasi"><h2>Fasi</h2>${s.fasi.map((f, k) => `<button class="fase-voce" data-fase="${k}"><b>${k + 1}</b><span>${esc(f.nota) || 'Fase ' + (k + 1)}</span></button>`).join('')}</div>` : ''}
       ${legendaMarkup(s)}
       <p class="scorciatoie">Tastiera: <kbd>Spazio</kbd> play · <kbd>←</kbd> <kbd>→</kbd> fasi · <kbd>F</kbd> proietta</p>
@@ -1133,6 +1247,17 @@ function vistaSchema(id, faseIniz = 1) {
     addEventListener('afterprint', fine);
     print();
   });
+  $('[data-a=video]', app)?.addEventListener('click', () => apriVideo(s.video, s.titolo));
+  const studBox = () => $('.studiato, .studiato-chi', app);
+  const aggStudiato = () => { const b = studBox(); if (b) { b.outerHTML = pannelloStudiato(s); if (st.editor) caricaStudiato(s, studBox()); } };
+  if (SQ.studiati && st.editor) caricaStudiato(s, studBox());
+  $('.lato', app).addEventListener('click', async e => {
+    const b = e.target.closest('[data-a=studiato], [data-a=cambia-io]'); if (!b) return;
+    if (b.dataset.a === 'cambia-io') { try { localStorage.removeItem(IO_KEY); } catch { /* niente */ } if (await chiediNome()) aggStudiato(); return; }
+    b.disabled = true; b.textContent = 'Invio…';
+    await segnaStudiato(s); aggStudiato();
+  });
+  $('[data-a=video-fase]', app).addEventListener('click', () => { const i = player.fase; if (s.fasi[i].video) apriVideo(s.fasi[i].video, `${s.titolo} · fase ${i + 1}`); });
   $('[data-a=immagine]', app).addEventListener('click', () => {
     const nm = st.nomiOn ? nomi : null;
     mostraImmagine(componiImmagine({
@@ -1160,6 +1285,7 @@ function vistaSchema(id, faseIniz = 1) {
     const nota = $('.fase-nota', app), t = s.fasi[i].nota;
     if (nota.dataset.fase !== String(i)) { if (nota.dataset.fase && !riduciMoto()) nota.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' }); nota.dataset.fase = i; }
     nota.textContent = t || (n > 1 ? 'Nessuna nota per questa fase.' : 'Schema a una sola fase: guarda le posizioni e le frecce.');
+    $('[data-a=video-fase]', app).hidden = !s.fasi[i].video;
     nota.classList.toggle('vuota', !t);
     voci.forEach((v, k) => { v.classList.toggle('att', k === i); if (k === i) v.setAttribute('aria-current', 'step'); else v.removeAttribute('aria-current'); });
     // l'indirizzo segue la fase: «Condividi» o un link copiato portano dritti qui
@@ -1262,6 +1388,7 @@ function vistaEditor(id, copia = false) {
               <button class="btn piccolo ghost pericolo" data-a="elimina-fase">Elimina fase</button>
             </div></div>
           <textarea class="nota" rows="2" placeholder="Cosa succede in questa fase? (es. «PV fa blocco sul primo palo, AS taglia sul secondo»)"></textarea>
+          <input class="video-fase-ed" type="url" inputmode="url" placeholder="Video di questa fase: link YouTube o Google Drive (facoltativo)" aria-label="Link al video di questa fase">
         </div>
       </div>
       <aside class="ed-side">
@@ -1269,6 +1396,7 @@ function vistaEditor(id, copia = false) {
         <label class="campo-form">Categoria<select name="categoria">${CATEGORIE.map(c => `<option value="${c.id}"${c.id === d.categoria ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
         <div class="campo-form">Campo<div class="segmenti"><button data-campo="meta">Metà campo</button><button data-campo="intero">Campo intero</button></div></div>
         <label class="campo-form">Descrizione<textarea name="descrizione" rows="4" placeholder="Quando si usa, cosa cerca, varianti…">${esc(d.descrizione)}</textarea></label>
+        <label class="campo-form">Video dello schema<input name="video" type="url" inputmode="url" placeholder="Link YouTube o Google Drive" value="${esc(d.video || '')}"><small class="tenue nota-campo">Su YouTube anche con il minuto (es. …&amp;t=1m20s). Su Drive il video va condiviso con «Chiunque abbia il link».</small></label>
         <div class="campo-form">In campo<div class="pedine-box"></div></div>
         <div class="campo-form">Chi gioca<div class="interpreti"></div><small class="tenue nota-campo">Vuoto = quintetto base della <a href="#/rosa">Rosa</a>.</small></div>
         <datalist id="dl-rosa">${st.rosa.giocatori.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
@@ -1375,6 +1503,7 @@ function vistaEditor(id, copia = false) {
     agg?.(i, c);
     $('.fase-n', app).textContent = `Fase ${i + 1} di ${d.fasi.length}`;
     if (document.activeElement !== nota) nota.value = d.fasi[i].nota;
+    const vf = $('.video-fase-ed', app); if (vf && document.activeElement !== vf) vf.value = d.fasi[i].video || '';
     $('[data-a=fase-sx]', app).disabled = i === 0;
     $('[data-a=fase-dx]', app).disabled = i >= d.fasi.length - 1;
     $('[data-a=elimina-fase]', app).disabled = d.fasi.length < 2;
@@ -1427,6 +1556,10 @@ function vistaEditor(id, copia = false) {
   $('[name=titolo]', app).addEventListener('input', e => { d.titolo = e.target.value; segna(); });
   $('[name=categoria]', app).addEventListener('change', e => { d.categoria = e.target.value; segna(); });
   $('[name=descrizione]', app).addEventListener('input', e => { d.descrizione = e.target.value; segna(); });
+  const segnaVideo = (el, imposta) => { const v = el.value.trim(); el.setCustomValidity(v && !linkVideo(v) ? 'Serve un link che inizia con https://' : ''); imposta(linkVideo(v)); segna(); };
+  $('[name=video]', app).addEventListener('input', e => segnaVideo(e.target, v => { if (v) d.video = v; else delete d.video; }));
+  const videoFase = $('.video-fase-ed', app);
+  videoFase.addEventListener('input', () => segnaVideo(videoFase, v => { const f = d.fasi[player.fase]; if (v) f.video = v; else delete f.video; }));
   nota.addEventListener('input', () => { d.fasi[player.fase].nota = nota.value; segna(); });
   $('[name=evidenza]', app).addEventListener('change', e => { d.evidenza = e.target.checked; segna(); });
   $('.interpreti', app).addEventListener('input', e => {
@@ -1543,7 +1676,7 @@ function vistaEditor(id, copia = false) {
   function applica(snap) {
     for (const k of Object.keys(d)) delete d[k];
     Object.assign(d, snap);
-    $('[name=titolo]', app).value = d.titolo; $('[name=categoria]', app).value = d.categoria; $('[name=descrizione]', app).value = d.descrizione;
+    $('[name=titolo]', app).value = d.titolo; $('[name=categoria]', app).value = d.categoria; $('[name=descrizione]', app).value = d.descrizione; $('[name=video]', app).value = d.video || '';
     $('[name=evidenza]', app).checked = !!d.evidenza; d.nomi ||= {}; disegnaInterpreti();
     $$('[data-campo]', app).forEach(b => b.classList.toggle('on', b.dataset.campo === d.campo));
     disegnaPedine(); campo.imposta(d); player.vai(Math.min(player.fase, d.fasi.length - 1)); segna();
@@ -1972,6 +2105,188 @@ async function vistaAvversari(id) {
   pulisci = () => { attivo = false; if (sporca) salvaOra(); app.removeEventListener('click', clic); app.removeEventListener('input', input); app.removeEventListener('change', input); removeEventListener('pagehide', allaChiusura); };
 }
 
+// ───────────────────────── vista: partite (distinta) ─────────────────────────
+function distintaMarkup(p) {
+  const schemi = p.schemi.map(i => st.schemi.find(s => s.id === i)).filter(Boolean);
+  return `<div class="distinta">
+    <header class="dist-testa"><small>${esc(SQ.nome)}</small><h2>vs ${esc(p.avversario)}</h2><p>${esc(rigaPartita(p)) || 'Data da decidere'}</p></header>
+    ${p.convocati.length ? `<section><h3>Convocati <span>${p.convocati.length}</span></h3><ol class="dist-convocati">${p.convocati.map(n => `<li>${esc(n)}</li>`).join('')}</ol></section>` : ''}
+    ${p.quintetti.some(q => Object.keys(q.ruoli).length) ? `<section><h3>Quintetti</h3><div class="dist-quintetti">${p.quintetti.filter(q => Object.keys(q.ruoli).length).map(q => `<div class="dist-q"><strong>${esc(q.nome)}</strong><ul>${RUOLI.filter(([r]) => q.ruoli[r]).map(([r, nome]) => `<li><span class="sigla${r === 'P' ? ' por' : ''}" title="${esc(nome)}">${r}</span>${esc(q.ruoli[r])}</li>`).join('')}</ul></div>`).join('')}</div></section>` : ''}
+    ${schemi.length ? `<section><h3>Schemi da usare <span>${schemi.length}</span></h3><div class="dist-schemi">${schemi.map(s => `<a href="#/s/${encodeURIComponent(s.id)}">${anteprimaSVG(s)}<span>${esc(s.titolo)}</span></a>`).join('')}</div></section>` : ''}
+    ${p.note ? `<section><h3>Note</h3><p class="dist-note">${esc(p.note).replace(/\n/g, '<br>')}</p></section>` : ''}
+  </div>`;
+}
+async function immagineDistinta(p) {
+  await document.fonts?.ready;
+  const L = 1600, M = 56, testa = 150, schemi = p.schemi.map(i => st.schemi.find(s => s.id === i)).filter(Boolean);
+  const lq = Math.floor((L - 2 * M - 2 * 24) / 3);
+  const miniature = await Promise.all(schemi.map(s => svgImmagine(campoStatico(s, 0, { cls: 'campo' }), lq * 2)));
+  const c = document.createElement('canvas'), ctx = c.getContext('2d');
+  const qs = p.quintetti.filter(q => Object.keys(q.ruoli).length);
+  ctx.font = '500 28px Barlow, sans-serif';
+  const note = p.note ? righe(ctx, p.note, L - 2 * M) : [];
+  const colConv = 3, rConv = Math.ceil(p.convocati.length / colConv);
+  const hConv = p.convocati.length ? 70 + rConv * 44 + 30 : 0;
+  const hQ = qs.length ? 70 + Math.ceil(qs.length / 2) * (RUOLI.length * 42 + 60) + 10 : 0;
+  const altMini = miniature.map(im => Math.round(lq * im.height / im.width) + 44);
+  const righeMini = []; for (let i = 0; i < altMini.length; i += 3) righeMini.push(Math.max(...altMini.slice(i, i + 3)));
+  const hS = schemi.length ? 70 + righeMini.reduce((a, b) => a + b + 20, 0) + 10 : 0;
+  const hN = note.length ? 70 + note.length * 38 + 20 : 0;
+  c.width = L; c.height = testa + 30 + hConv + hQ + hS + hN + 60;
+  ctx.fillStyle = '#eef1f7'; ctx.fillRect(0, 0, L, c.height);
+  ctx.fillStyle = '#0b1d5c'; ctx.fillRect(0, 0, L, testa - 30);
+  ctx.fillStyle = '#ffd21f'; ctx.fillRect(0, testa - 34, L, 3);
+  for (let x = 0; x < L; x += 56) { ctx.fillStyle = '#12398f'; ctx.fillRect(x, testa - 31, 28, 5); ctx.fillStyle = '#d62718'; ctx.fillRect(x + 28, testa - 31, 28, 5); }
+  try { const im = new Image(); im.src = 'stemma.png'; await im.decode(); ctx.drawImage(im, L - M - 100, 10, 100, 100); } catch { /* senza stemma */ }
+  ctx.fillStyle = '#fff'; ctx.font = '700 58px "Barlow Condensed", sans-serif'; ctx.fillText(('vs ' + p.avversario).toUpperCase(), M, 70, L - 2 * M - 120);
+  ctx.fillStyle = '#ffd21f'; ctx.font = '500 27px Barlow, sans-serif'; ctx.fillText(rigaPartita(p) || 'Data da decidere', M, 104, L - 2 * M - 120);
+  let y = testa + 30;
+  const titolo = (t, n) => { ctx.fillStyle = '#0b1d5c'; ctx.font = '700 38px "Barlow Condensed", sans-serif'; ctx.fillText(t.toUpperCase(), M, y + 38); if (n) { const w = ctx.measureText(t.toUpperCase()).width; ctx.fillStyle = '#4a5778'; ctx.font = '500 26px Barlow, sans-serif'; ctx.fillText(String(n), M + w + 14, y + 37); } ctx.fillStyle = '#ffd21f'; ctx.fillRect(M, y + 50, 60, 4); y += 70; };
+  if (p.convocati.length) {
+    titolo('Convocati', p.convocati.length);
+    const lc = (L - 2 * M) / colConv;
+    p.convocati.forEach((n, i) => { const x = M + Math.floor(i / rConv) * lc, yy = y + (i % rConv) * 44 + 30;
+      ctx.fillStyle = '#12398f'; ctx.font = '700 28px "Barlow Condensed", sans-serif'; ctx.fillText(String(i + 1).padStart(2, '0'), x, yy);
+      ctx.fillStyle = '#0b1638'; ctx.font = '600 29px Barlow, sans-serif'; ctx.fillText(n, x + 46, yy, lc - 60); });
+    y += rConv * 44 + 30;
+  }
+  if (qs.length) {
+    titolo('Quintetti');
+    const lw = (L - 2 * M - 30) / 2;
+    qs.forEach((q, i) => {
+      const x = M + (i % 2) * (lw + 30), y0 = y + Math.floor(i / 2) * (RUOLI.length * 42 + 60);
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.roundRect?.(x, y0, lw, RUOLI.length * 42 + 44, 12) ?? ctx.rect(x, y0, lw, RUOLI.length * 42 + 44); ctx.fill();
+      ctx.fillStyle = '#0b1d5c'; ctx.font = '700 28px "Barlow Condensed", sans-serif'; ctx.fillText(q.nome.toUpperCase(), x + 18, y0 + 34);
+      RUOLI.forEach(([r], k) => { const yy = y0 + 70 + k * 42;
+        ctx.fillStyle = r === 'P' ? '#2ea3f2' : '#0b1d5c'; ctx.beginPath(); ctx.arc(x + 36, yy - 9, 16, 0, 7); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.font = '700 17px "Barlow Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.fillText(r, x + 36, yy - 3); ctx.textAlign = 'left';
+        ctx.fillStyle = q.ruoli[r] ? '#0b1638' : '#9aa5c0'; ctx.font = '600 27px Barlow, sans-serif'; ctx.fillText(q.ruoli[r] || '—', x + 66, yy, lw - 90); });
+    });
+    y += Math.ceil(qs.length / 2) * (RUOLI.length * 42 + 60) + 10;
+  }
+  if (schemi.length) {
+    titolo('Schemi da usare', schemi.length);
+    let yr = y;
+    miniature.forEach((im, i) => {
+      if (i % 3 === 0 && i > 0) yr += righeMini[i / 3 - 1] + 20;
+      const x = M + (i % 3) * (lq + 24), h = Math.round(lq * im.height / im.width);
+      ctx.drawImage(im, x, yr, lq, h);
+      ctx.fillStyle = '#0b1638'; ctx.font = '700 28px "Barlow Condensed", sans-serif'; ctx.fillText(schemi[i].titolo.toUpperCase(), x, yr + h + 34, lq);
+    });
+    y += righeMini.reduce((a, b) => a + b + 20, 0) + 10;
+  }
+  if (note.length) {
+    titolo('Note');
+    ctx.fillStyle = '#0b1638'; ctx.font = '500 28px Barlow, sans-serif';
+    note.forEach((r, k) => ctx.fillText(r, M, y + 20 + k * 38));
+  }
+  ctx.fillStyle = '#4a5778'; ctx.font = '500 20px Barlow, sans-serif'; ctx.fillText(SQ.nome, M, c.height - 22);
+  return new Promise(ok => c.toBlob(ok, 'image/png'));
+}
+function nuovaPartita() {
+  const q = st.rosa.quintetto;
+  return normPartita({ id: uid(), avversario: '', data: '', quintetti: [{ nome: 'Quintetto 1', ruoli: { ...q } }, { nome: 'Quintetto 2', ruoli: {} }], aggiornato: new Date().toISOString() });
+}
+function vistaPartite(id) {
+  document.title = `Partite · ${SQ.nome}`;
+  const lista = st.partite, P = lista.find(p => p.id === id) || null;
+  if (id && !P) { location.replace('#/partite'); return; }
+  const oggi = oggiISO();
+  const ordinate = [...lista].sort((a, b) => { const fa = !a.data || a.data >= oggi, fb = !b.data || b.data >= oggi; return fa !== fb ? (fa ? -1 : 1) : fa ? (a.data || '9').localeCompare(b.data || '9') : b.data.localeCompare(a.data); });
+  const fmt = d => d ? new Date(d + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' }) : 'Data da decidere';
+  const ed = st.editor;
+  let timer = null, sporca = false, attivo = true;
+  const stato = () => $('.avv-stato', app);
+  async function salvaOra() {
+    clearTimeout(timer); if (!sporca) return; sporca = false;
+    try { await salvaDati(st.schemi, st.rosa, false, lista); if (attivo && !sporca && stato()) { stato().textContent = st.web ? 'Salvato sul telefono' : 'Salvato'; stato().className = 'stato-salv avv-stato'; } }
+    catch (err) { sporca = true; if (attivo && stato()) { stato().textContent = 'Non salvato: ' + err.message; stato().className = 'stato-salv avv-stato errore'; timer = setTimeout(salvaOra, 5000); } }
+  }
+  const salvaPresto = () => {
+    sporca = true; st.dirty = true; if (P) P.aggiornato = new Date().toISOString();
+    if (stato()) { stato().textContent = 'Salvataggio…'; stato().className = 'stato-salv avv-stato sporco'; }
+    clearTimeout(timer); timer = setTimeout(salvaOra, 900);
+  };
+  const rosa = st.rosa.giocatori, conv = P ? [...new Set([...rosa, ...P.convocati])] : [];
+  app.innerHTML = `<section class="avversari partite${P ? ' con-scheda' : ''}">
+    <aside class="avv-elenco">
+      <a class="btn ghost piccolo" href="#/">${ICO.indietroLista}Schemi</a>
+      <h1>Partite</h1>
+      ${ed ? '<button class="btn primario" data-a="nuova-partita">+ Nuova distinta</button>' : ''}
+      ${ordinate.length ? `<nav class="avv-voci">${ordinate.map(p => `<a class="avv-voce${P && p.id === P.id ? ' att' : ''}${p.data && p.data < oggi ? ' passata' : ''}" href="#/partite/${encodeURIComponent(p.id)}"><strong>vs ${esc(p.avversario)}</strong><span class="tenue">${fmt(p.data)}${p.ora ? ' · ' + p.ora : ''} · ${p.convocati.length} convocati</span></a>`).join('')}</nav>`
+        : `<p class="tenue">${ed ? 'Nessuna distinta ancora. Creane una per la prossima partita.' : 'Nessuna partita pubblicata.'}</p>`}
+      ${ed ? '<p class="tenue piccolo">Dopo «Pubblica sul sito» la distinta (convocati compresi) è visibile a chi ha il link, come la rosa.</p>' : ''}
+    </aside>
+    ${P ? `<div class="avv-scheda dist-pagina">
+      <div class="avv-testa"><a class="btn ghost piccolo solo-stretto" href="#/partite">${ICO.indietroLista}Elenco</a>${ed ? '<span class="stato-salv avv-stato" aria-live="polite"></span>' : '<span class="spazio"></span>'}
+        <button class="btn ghost piccolo solo-largo" data-a="stampa-partita">Stampa</button><button class="btn piccolo" data-a="immagine-partita">Immagine</button>${ed ? '<button class="btn ghost piccolo pericolo" data-a="elimina-partita">Elimina</button>' : ''}</div>
+      ${ed ? `<div class="dist-form">
+        <label class="campo-form dist-avv">Avversario<input name="avversario" value="${esc(P.avversario)}" maxlength="60" list="dl-avversari"></label>
+        <datalist id="dl-avversari">${(avvMemo || []).map(v => `<option value="${esc(v.nome)}">`).join('')}</datalist>
+        <div class="dist-riga">
+          <label class="campo-form">Data<input name="data" type="date" value="${esc(P.data)}"></label>
+          <label class="campo-form">Ora<input name="ora" type="time" value="${esc(P.ora)}"></label>
+          <label class="campo-form">Ritrovo<input name="ritrovo" type="time" value="${esc(P.ritrovo)}"></label>
+        </div>
+        <label class="campo-form">Luogo<input name="luogo" value="${esc(P.luogo)}" maxlength="80" placeholder="es. Palazzetto di Scordia"></label>
+        <div class="campo-form">Convocati <span class="tenue conta-conv">${P.convocati.length}</span>
+          ${conv.length ? `<div class="dist-conv">${conv.map(n => `<label class="${P.convocati.includes(n) ? 'on' : ''}"><input type="checkbox" name="conv" value="${esc(n)}"${P.convocati.includes(n) ? ' checked' : ''}>${esc(n)}</label>`).join('')}</div>` : ''}
+          <div class="dist-agg"><input name="nuovo-conv" maxlength="30" placeholder="Aggiungi un nome che non è nella Rosa"><button class="btn piccolo" data-a="agg-conv">Aggiungi</button></div>
+          ${!rosa.length ? '<small class="tenue nota-campo">Scrivi i giocatori nella <a href="#/rosa">Rosa</a> per sceglierli con un tocco.</small>' : ''}
+        </div>
+        <div class="campo-form">Quintetti
+          <div class="dist-quintetti-ed">${P.quintetti.map((q, k) => `<fieldset data-q="${k}"><legend><input name="q-nome" value="${esc(q.nome)}" maxlength="30" aria-label="Nome del quintetto"></legend>
+            ${RUOLI.map(([r, nome]) => `<label><span class="sigla${r === 'P' ? ' por' : ''}" title="${esc(nome)}">${r}</span><input name="q-${r}" list="dl-conv" maxlength="30" value="${esc(q.ruoli[r] || '')}" placeholder="${esc(nome)}"></label>`).join('')}</fieldset>`).join('')}</div>
+          <datalist id="dl-conv">${(P.convocati.length ? P.convocati : rosa).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+          ${P.quintetti.length < 4 ? '<button class="btn piccolo ghost dist-piu" data-a="agg-quintetto">+ Quintetto</button>' : ''}
+        </div>
+        <div class="campo-form avv-schemi">Schemi da usare
+          ${st.schemi.length ? `<div class="avv-scelte">${st.schemi.map(s => `<label class="avv-scelta${P.schemi.includes(s.id) ? ' on' : ''}"><input type="checkbox" name="schema" value="${esc(s.id)}"${P.schemi.includes(s.id) ? ' checked' : ''}>${anteprimaSVG(s)}<span>${esc(s.titolo)}</span></label>`).join('')}</div>` : '<p class="tenue">Ancora nessuno schema.</p>'}
+        </div>
+        <label class="campo-form">Note<textarea name="note" rows="3" placeholder="Divisa, trasferta, cose da ricordare…">${esc(P.note)}</textarea></label>
+      </div>` : distintaMarkup(P)}
+    </div>` : `<div class="avv-scheda avv-vuota solo-largo"><p class="tenue">${ordinate.length ? 'Scegli una partita dall\'elenco.' : ''}</p></div>`}
+  </section>`;
+  const clic = e => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    const a = b.dataset.a;
+    if (a === 'nuova-partita') { const p = nuovaPartita(); lista.unshift(p); sporca = true; salvaOra(); location.hash = '#/partite/' + encodeURIComponent(p.id); }
+    else if (a === 'elimina-partita' && P) {
+      if (!confirm(`Eliminare la distinta contro «${P.avversario}»?`)) return;
+      lista.splice(lista.indexOf(P), 1); sporca = true; salvaOra().then(() => { location.hash = '#/partite'; });
+    } else if (a === 'agg-conv' && P) {
+      e.preventDefault(); const inp = $('[name=nuovo-conv]', app), n = inp.value.trim().slice(0, 30); if (!n) return;
+      if (!P.convocati.includes(n)) P.convocati.push(n); salvaPresto(); salvaOra().then(() => vistaPartite(P.id));
+    } else if (a === 'agg-quintetto' && P) { P.quintetti.push({ nome: `Quintetto ${P.quintetti.length + 1}`, ruoli: {} }); salvaPresto(); salvaOra().then(() => vistaPartite(P.id)); }
+    else if (a === 'immagine-partita' && P) mostraImmagine(immagineDistinta(P), nomeFile('distinta ' + P.avversario + ' ' + (P.data || '')));
+    else if (a === 'stampa-partita' && P) {
+      const el = document.createElement('div'); el.className = 'stampa stampa-distinta'; el.innerHTML = distintaMarkup(P);
+      document.body.append(el);
+      const fine = () => { el.remove(); removeEventListener('afterprint', fine); };
+      addEventListener('afterprint', fine); print();
+    }
+  };
+  const input = e => {
+    if (!P || !ed) return;
+    const t = e.target, q = t.closest('[data-q]');
+    if (['avversario', 'luogo', 'note'].includes(t.name)) P[t.name] = t.name === 'note' ? t.value : t.value.trim();
+    else if (['data', 'ora', 'ritrovo'].includes(t.name)) P[t.name] = t.value;
+    else if (t.name === 'conv') { P.convocati = $$('[name=conv]:checked', app).map(x => x.value); t.closest('label').classList.toggle('on', t.checked); $('.conta-conv', app).textContent = P.convocati.length; $('#dl-conv', app).innerHTML = P.convocati.map(n => `<option value="${esc(n)}">`).join(''); }
+    else if (t.name === 'schema') { P.schemi = $$('[name=schema]:checked', app).map(x => x.value); t.closest('.avv-scelta').classList.toggle('on', t.checked); }
+    else if (q && t.name === 'q-nome') P.quintetti[+q.dataset.q].nome = t.value.trim() || `Quintetto ${+q.dataset.q + 1}`;
+    else if (q && t.name.startsWith('q-')) { const r = t.name.slice(2), v = t.value.trim(); if (v) P.quintetti[+q.dataset.q].ruoli[r] = v; else delete P.quintetti[+q.dataset.q].ruoli[r]; }
+    else return;
+    const voce = $('.avv-voce.att', app);
+    if (voce) voce.innerHTML = `<strong>vs ${esc(P.avversario)}</strong><span class="tenue">${fmt(P.data)}${P.ora ? ' · ' + P.ora : ''} · ${P.convocati.length} convocati</span>`;
+    salvaPresto();
+  };
+  const invio = e => { if (e.key === 'Enter' && e.target.name === 'nuovo-conv') { e.preventDefault(); $('[data-a=agg-conv]', app).click(); } };
+  app.addEventListener('click', clic); app.addEventListener('input', input); app.addEventListener('change', input); app.addEventListener('keydown', invio);
+  const allaChiusura = () => { if (sporca) salvaDati(st.schemi, st.rosa, true, lista).catch(() => {}); };
+  addEventListener('pagehide', allaChiusura);
+  pulisci = () => { attivo = false; if (sporca) salvaOra(); app.removeEventListener('click', clic); app.removeEventListener('input', input); app.removeEventListener('change', input); app.removeEventListener('keydown', invio); removeEventListener('pagehide', allaChiusura); };
+}
+
 // ───────────────────────── vista: cronologia ─────────────────────────
 // le copie automatiche (al massimo una ogni 5 minuti) di schemi e lavagne, con anteprima e ripristino
 async function vistaCronologia() {
@@ -2047,6 +2362,7 @@ function route() {
   else if (v === 'lavagna') vistaLavagna(dec);
   else if (v === 'cronologia') vistaCronologia();
   else if (v === 'avversari') vistaAvversari(dec);
+  else if (v === 'partite') vistaPartite(dec);
   else vistaLista();
 }
 
@@ -2144,8 +2460,7 @@ async function avvio() {
       const r = await fetch('schemi.json?t=' + Date.now(), { cache: 'no-store' });
       const j = await r.json();
       st.versione = r.headers.get('X-Versione') || '';
-      st.schemi = (Array.isArray(j.schemi) ? j.schemi : []).map(normalizza);
-      st.rosa = normalizzaRosa(j.rosa);
+      applicaDati(j);
     }
     if (st.editor) await recuperaBozza();
     else {
@@ -2168,7 +2483,7 @@ async function avvio() {
         const v = (await (await fetch('api/stato', { cache: 'no-store' })).json()).versione;
         if (!v || v === st.versione) return;
         const r = await fetch('schemi.json?t=' + Date.now(), { cache: 'no-store' }), j = await r.json();
-        st.versione = r.headers.get('X-Versione') || v; st.schemi = (j.schemi || []).map(normalizza); st.rosa = normalizzaRosa(j.rosa);
+        st.versione = r.headers.get('X-Versione') || v; applicaDati(j);
         if (location.hash.replace(/^#\/?/, '') === '') vistaLista();
       } catch { /* si riprova al prossimo ritorno */ }
     };
