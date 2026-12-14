@@ -566,7 +566,9 @@ function vistaLista() {
   app.innerHTML = `<section class="lista${st.riordina ? ' riordino' : ''}">
     <div class="lista-testa">
       <div><h1>Schemi</h1><p class="tenue">${st.schemi.length === 1 ? '1 schema' : st.schemi.length + ' schemi'}${catUsate.length > 1 ? ` in ${catUsate.length} categorie` : ''}${(n => n ? ` · <strong class="conta-novita">${n === 1 ? '1 novità' : n + ' novità'}</strong>` : '')(st.schemi.filter(novita).length)}</p></div>
+      ${!st.editor ? `<div class="azioni"><a class="btn" href="#/lavagna">Lavagna tattica</a></div>` : ''}
       ${st.editor ? `<div class="azioni">
+        <a class="btn" href="#/lavagna">Lavagna tattica</a>
         <a class="btn ghost" href="#/rosa">Rosa</a>
         ${['localhost', '127.0.0.1'].includes(location.hostname) ? '<button class="btn ghost" data-a="telefono">Telefono</button>' : ''}
         ${st.schemi.length > 1 ? `<button class="btn ghost${st.riordina ? ' on' : ''}" data-a="riordina" aria-pressed="${st.riordina}">${st.riordina ? 'Fine riordino' : 'Riordina'}</button>` : ''}
@@ -1145,6 +1147,268 @@ function vistaEditor(id, copia = false) {
 }
 
 // ───────────────────────── navigazione e avvio ─────────────────────────
+// ───────────────────────── vista: lavagna tattica ─────────────────────────
+// lavagna libera: pedine, palla e coni da spostare, penna a mano libera, frecce e scritte.
+// Sul Mac (e dal telefono sbloccato) si salva nel file lavagne.json, che non va mai sul sito;
+// sul sito pubblico resta salvata solo su quel telefono.
+const LAV_KEY = 'fgs-lavagne';
+const COLORI_LAV = [['#ffffff', 'Bianco'], ['#0f2a44', 'Blu notte'], ['#f7c948', 'Giallo'], ['#e04848', 'Rosso'], ['#3bb273', 'Verde']];
+const STRUM_LAV = [
+  ['sposta', 'Sposta', 'Trascina pedine, palla, coni e scritte'],
+  ['penna', 'Penna', 'Disegna a mano libera'],
+  ['freccia', 'Freccia', 'Trascina per tracciare una freccia'],
+  ['testo', 'Scritta', 'Tocca il campo per scrivere'],
+  ['gomma', 'Gomma', 'Tocca o passa sopra a ciò che vuoi cancellare'],
+];
+const ICO_LAV = {
+  penna: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M2 10c3-6 6 2 9-3s5-4 9-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
+  freccia: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h13" stroke="currentColor" stroke-width="2" fill="none"/><path d="M14 1.5 21 6l-7 4.5z" fill="currentColor"/></svg>',
+};
+let lavMemo = null;
+const leggiLavLocali = () => { try { const a = JSON.parse(localStorage.getItem(LAV_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+const scriviLavLocali = l => { try { localStorage.setItem(LAV_KEY, JSON.stringify(l)); } catch { /* memoria piena */ } };
+function unisciLavagne(a, b) {
+  const m = new Map();
+  for (const x of [...a, ...b]) { const y = m.get(x.id); if (!y || (x.aggiornato || '') > (y.aggiornato || '')) m.set(x.id, x); }
+  return [...m.values()].sort((x, y) => (y.aggiornato || '').localeCompare(x.aggiornato || ''));
+}
+async function caricaLavagne() {
+  if (lavMemo) return lavMemo;
+  let server = [];
+  if (st.editor) { try { const r = await fetch('lavagne.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) server = (await r.json()).lavagne || []; } catch { /* si usa la copia locale */ } }
+  lavMemo = unisciLavagne(server, leggiLavLocali()).map(normLavagna);
+  return lavMemo;
+}
+async function salvaLavagne(keepalive = false) {
+  scriviLavLocali(lavMemo);
+  if (st.editor) await apiPost('api/lavagne', { versione: 1, lavagne: lavMemo }, keepalive);
+}
+const pezzo = (tipo, lbl, p) => ({ id: uid(), tipo, lbl, p });
+function pezziIniziali(campo) {
+  const P = POS0[campo];
+  return [...RUOLI.map(([id]) => pezzo(id === 'P' ? 'por' : 'noi', id, [...P[id]])), ...AVV.map(id => pezzo('avv', id.slice(1), [...P[id]])), pezzo('palla', '', [...P.palla])];
+}
+const nuovaLavagna = (n = 1) => ({ id: uid(), titolo: 'Lavagna ' + n, campo: 'intero', aggiornato: new Date().toISOString(), pezzi: pezziIniziali('intero'), tratti: [] });
+function normLavagna(l) {
+  return { id: String(l.id || uid()), titolo: String(l.titolo || 'Lavagna'), campo: l.campo === 'meta' ? 'meta' : 'intero', aggiornato: l.aggiornato || '',
+    pezzi: Array.isArray(l.pezzi) ? l.pezzi.filter(p => p && Array.isArray(p.p)) : [], tratti: Array.isArray(l.tratti) ? l.tratti.filter(t => t && t.tipo) : [] };
+}
+const ptsD = pts => pts.length === 1 ? `M${pts[0][0]} ${pts[0][1]}h.01` : 'M' + pts.map(q => `${q[0]} ${q[1]}`).join('L');
+function trattiMarkup(tratti, vert = false) {
+  return tratti.map((t, i) => {
+    if (t.tipo === 'penna') return `<g class="lav-penna" data-t="${i}"><path class="lav-alone" d="${ptsD(t.punti)}" stroke-width="${r1((t.w + 0.14) * 100) / 100}"/><path class="lav-tratto" d="${ptsD(t.punti)}" stroke="${esc(t.c)}" stroke-width="${t.w}"/><path class="lav-hit" d="${ptsD(t.punti)}"/></g>`;
+    if (t.tipo === 'freccia') {
+      const [a, b] = [t.da, t.a], ang = Math.atan2(b[1] - a[1], b[0] - a[0]), L = 0.5 + t.w * 2.2, W = 0.32 + t.w * 1.3;
+      const base = [b[0] - L * Math.cos(ang), b[1] - L * Math.sin(ang)], n = [-Math.sin(ang) * W, Math.cos(ang) * W];
+      const punta = `M${r1(b[0] * 100) / 100} ${r1(b[1] * 100) / 100}L${r1((base[0] + n[0]) * 100) / 100} ${r1((base[1] + n[1]) * 100) / 100}L${r1((base[0] - n[0]) * 100) / 100} ${r1((base[1] - n[1]) * 100) / 100}Z`;
+      const d = `M${a[0]} ${a[1]}L${r1(base[0] * 100) / 100} ${r1(base[1] * 100) / 100}`;
+      return `<g class="lav-freccia" data-t="${i}">${t.tratteggio ? '' : `<path class="lav-alone" d="${d}" stroke-width="${r1((t.w + 0.14) * 100) / 100}"/>`}<path class="lav-tratto" d="${d}" stroke="${esc(t.c)}" stroke-width="${t.w}"${t.tratteggio ? ` stroke-dasharray="${t.w * 2.6} ${t.w * 2}"` : ''}/><path d="${punta}" fill="${esc(t.c)}" stroke="${esc(t.c)}" stroke-width="${t.w * 0.4}" stroke-linejoin="round"/><path class="lav-hit" d="M${a[0]} ${a[1]}L${b[0]} ${b[1]}"/></g>`;
+    }
+    if (t.tipo === 'testo') return `<text class="lav-testo" data-t="${i}" x="${t.p[0]}" y="${t.p[1]}"${vert ? ` transform="rotate(90 ${t.p[0]} ${t.p[1]})"` : ''} fill="${esc(t.c)}"${t.c === '#ffffff' || t.c === '#f7c948' ? '' : ' data-chiaro="1"'}>${esc(t.t)}</text>`;
+    return '';
+  }).join('');
+}
+function pezziMarkup(pezzi, vert = false) {
+  const ordine = { cono: 0, avv: 1, noi: 2, por: 2, palla: 3 };
+  return pezzi.map((p, i) => [p, i]).sort((a, b) => ordine[a[0].tipo] - ordine[b[0].tipo]).map(([p, i]) => {
+    const tr = `translate(${p.p[0]} ${p.p[1]})`;
+    if (p.tipo === 'palla') return `<g class="pedina palla lav-pezzo" data-p="${i}" transform="${tr}"><circle class="corpo" r="${R_PALLA}"/><path class="cuciture" d="M-.42 0H.42M0 -.42V.42"/></g>`;
+    if (p.tipo === 'cono') return `<g class="lav-cono lav-pezzo" data-p="${i}" transform="${tr}${vert ? ' rotate(90)' : ''}"><path d="M0 -.62L.55 .45H-.55Z"/><rect x="-.7" y=".38" width="1.4" height=".2" rx=".08"/></g>`;
+    const cls = p.tipo === 'avv' ? 'avv' : p.tipo === 'por' ? 'noi portiere' : 'noi';
+    const anello = p.tipo === 'por' ? `<circle class="anello" r="${R_PED + 0.13}"/>` : '';
+    return `<g class="pedina ${cls} lav-pezzo" data-p="${i}" transform="${tr}">${anello}<circle class="corpo" r="${R_PED}"/><text class="lbl${String(p.lbl).length > 1 ? ' due' : ''}"${vert ? ' transform="rotate(90)"' : ''}>${esc(p.lbl)}</text></g>`;
+  }).join('');
+}
+
+async function vistaLavagna(id) {
+  document.title = `Lavagna · ${SQ.nome}`;
+  app.innerHTML = '<p class="tenue" style="padding:24px">Carico la lavagna…</p>';
+  const lista = await caricaLavagne();
+  const appena = !lista.length;
+  if (appena) lista.push(nuovaLavagna(1));
+  let L = lista.find(l => l.id === id) || lista[0];
+  if (L.id !== id) history.replaceState(null, '', '#/lavagna/' + encodeURIComponent(L.id));
+  hashPrec = location.hash;
+  let strumento = 'penna', colore = '#ffffff', spessore = 0.22, tratteggio = false;
+  const passato = [], futuro = [];
+  let timer = null, sporca = false, attivo = true;
+
+  app.innerHTML = `<section class="lavagna">
+    <div class="lav-testa">
+      <a class="btn ghost piccolo indietro" href="#/" aria-label="Torna agli schemi">${ICO.indietroLista}<span>Schemi</span></a>
+      <label class="lav-scelta"><span class="vh">Lavagna</span><select name="lavagna"></select></label>
+      <button class="btn ghost piccolo" data-a="nuova">+ Nuova</button>
+      <button class="btn ghost piccolo" data-a="rinomina">Rinomina</button>
+      <button class="btn ghost piccolo pericolo" data-a="elimina-lav">Elimina</button>
+      <span class="stato-salv lav-stato" aria-live="polite"></span>
+    </div>
+    <div class="lav-barra" role="toolbar" aria-label="Strumenti lavagna"><div class="lav-riga">
+      <div class="lav-gruppo">${STRUM_LAV.map(([k, n, h]) => `<button class="strum" data-strum="${k}" title="${h}">${ICO_LAV[k] || ICO_STRUM[k === 'sposta' ? 'sposta' : k === 'gomma' ? 'gomma' : 'testo']}${n}</button>`).join('')}</div>
+      <div class="lav-gruppo colori" aria-label="Colore">${COLORI_LAV.map(([c, n]) => `<button class="lav-colore" data-colore="${c}" style="--c:${c}" title="${n}" aria-label="${n}"></button>`).join('')}</div>
+      <div class="lav-gruppo">
+        <button class="strum" data-a="spessore" title="Spessore del tratto">Tratto <b class="lav-spess">medio</b></button>
+        <button class="strum" data-a="tratteggio" title="Freccia tratteggiata (corsa senza palla)">Tratteggio</button>
+      </div></div><div class="lav-riga">
+      <div class="lav-gruppo">
+        <button class="strum" data-agg="noi" title="Aggiungi un nostro giocatore">+ Nostro</button>
+        <button class="strum" data-agg="avv" title="Aggiungi un avversario">+ Avversario</button>
+        <button class="strum" data-agg="palla" title="Aggiungi una palla">+ Palla</button>
+        <button class="strum" data-agg="cono" title="Aggiungi un cono">+ Cono</button>
+      </div>
+      <div class="lav-gruppo">
+        <button class="strum" data-a="annulla" title="Annulla (⌘Z)">↶ Annulla</button>
+        <button class="strum" data-a="ripeti" title="Ripeti (⌘⇧Z)">↷ Ripeti</button>
+        <button class="strum" data-a="campo" title="Campo intero o metà campo"></button>
+        <button class="strum" data-a="pulisci" title="Cancella tutti i disegni, le pedine restano">Cancella disegni</button>
+        <button class="strum" data-a="posizioni" title="Rimette le 10 pedine e la palla al loro posto">Pedine a posto</button>
+        <button class="strum" data-a="schermo" title="Lavagna a tutto schermo">${ICO.proietta}<span>Schermo intero</span></button>
+      </div>
+    </div></div>
+    <div class="lav-host"><svg class="campo lav-campo" aria-label="Lavagna tattica"></svg></div>
+  </section>`;
+  const sez = $('.lavagna', app), svg = $('.lav-campo', app), sel = $('[name=lavagna]', app), stato = $('.lav-stato', app);
+
+  const riempiScelta = () => { sel.innerHTML = lista.map(l => `<option value="${esc(l.id)}"${l.id === L.id ? ' selected' : ''}>${esc(l.titolo)}</option>`).join(''); };
+  const mqVert = matchMedia('(max-width: 759px) and (orientation: portrait)');
+  let vert = mqVert.matches;
+  const disegna = () => {
+    const [x, y, w, h] = BOX[L.campo];
+    svg.setAttribute('viewBox', vert ? `${y} ${-(x + w)} ${h} ${w}` : `${x} ${y} ${w} ${h}`);
+    svg.classList.toggle('vert', vert);
+    svg.dataset.strumento = strumento;
+    svg.innerHTML = `<g class="g-ruota"${vert ? ' transform="rotate(-90)"' : ''}>${TERRENO}<g class="g-tratti">${trattiMarkup(L.tratti, vert)}</g><g class="g-pezzi">${pezziMarkup(L.pezzi, vert)}</g><g class="g-temp"></g></g>`;
+    $('[data-a=campo]', sez).textContent = L.campo === 'intero' ? 'Metà campo' : 'Campo intero';
+  };
+  const aggiornaBarra = () => {
+    $$('[data-strum]', sez).forEach(b => b.classList.toggle('on', b.dataset.strum === strumento));
+    $$('[data-colore]', sez).forEach(b => b.classList.toggle('on', b.dataset.colore === colore));
+    $('.lav-spess', sez).textContent = spessore < 0.2 ? 'sottile' : spessore < 0.3 ? 'medio' : 'spesso';
+    $('[data-a=tratteggio]', sez).classList.toggle('on', tratteggio);
+    $('[data-a=annulla]', sez).disabled = !passato.length; $('[data-a=ripeti]', sez).disabled = !futuro.length;
+    svg.dataset.strumento = strumento;
+  };
+  const salvaPresto = () => {
+    sporca = true; L.aggiornato = new Date().toISOString(); scriviLavLocali(lista);
+    stato.textContent = 'Salvataggio…'; stato.className = 'stato-salv lav-stato sporco';
+    clearTimeout(timer); timer = setTimeout(salvaOra, 900);
+  };
+  async function salvaOra() {
+    clearTimeout(timer); if (!sporca) return; sporca = false;
+    try { await salvaLavagne(); if (attivo && !sporca) { stato.textContent = st.editor ? 'Salvata' : 'Salvata su questo telefono'; stato.className = 'stato-salv lav-stato'; } }
+    catch (err) { sporca = true; if (attivo) { stato.textContent = 'Non salvata: ' + err.message; stato.className = 'stato-salv lav-stato errore'; timer = setTimeout(salvaOra, 5000); } }
+  }
+  const prima = () => { passato.push(JSON.stringify({ pezzi: L.pezzi, tratti: L.tratti, campo: L.campo })); if (passato.length > 80) passato.shift(); futuro.length = 0; };
+  const cambia = fn => { prima(); fn(); disegna(); aggiornaBarra(); salvaPresto(); };
+  const ripristina = (da, verso) => { if (!da.length) return; verso.push(JSON.stringify({ pezzi: L.pezzi, tratti: L.tratti, campo: L.campo })); Object.assign(L, JSON.parse(da.pop())); disegna(); aggiornaBarra(); salvaPresto(); };
+
+  const punto = e => { const m = $('.g-ruota', svg).getScreenCTM().inverse(), p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m); return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100]; };
+  const dentro = q => { const [x, y, w, h] = BOX[L.campo]; return [Math.min(x + w - 0.3, Math.max(x + 0.3, q[0])), Math.min(y + h - 0.3, Math.max(y + 0.3, q[1]))]; };
+  const cancellaSotto = e => {
+    const el = document.elementFromPoint(e.clientX, e.clientY); if (!el || !svg.contains(el)) return false;
+    const t = el.closest('[data-t]'), p = el.closest('[data-p]');
+    if (t) { L.tratti.splice(+t.dataset.t, 1); disegna(); return true; }
+    if (p) { L.pezzi.splice(+p.dataset.p, 1); disegna(); return true; }
+    return false;
+  };
+  let azione = null;
+  svg.addEventListener('pointerdown', e => {
+    if (e.button > 0) return;
+    e.preventDefault(); const q = punto(e);
+    if (strumento === 'sposta') {
+      const p = e.target.closest('[data-p]'), t = e.target.closest('.lav-testo');
+      if (p) { prima(); azione = { tipo: 'pezzo', i: +p.dataset.p, el: p, off: [L.pezzi[+p.dataset.p].p[0] - q[0], L.pezzi[+p.dataset.p].p[1] - q[1]], mosso: false }; p.classList.add('presa'); }
+      else if (t) { prima(); const g = L.tratti[+t.dataset.t]; azione = { tipo: 'testo', g, el: t, off: [g.p[0] - q[0], g.p[1] - q[1]], mosso: false }; }
+    } else if (strumento === 'penna') {
+      const g = { tipo: 'penna', c: colore, w: spessore, punti: [q] };
+      azione = { tipo: 'penna', g, el: null };
+      $('.g-temp', svg).innerHTML = `<path class="lav-tratto" d="${ptsD(g.punti)}" stroke="${esc(colore)}" stroke-width="${spessore}"/>`;
+      azione.el = $('.g-temp path', svg);
+    } else if (strumento === 'freccia') {
+      azione = { tipo: 'freccia', g: { tipo: 'freccia', c: colore, w: spessore, tratteggio, da: q, a: q } };
+    } else if (strumento === 'gomma') {
+      prima(); azione = { tipo: 'gomma', tolti: cancellaSotto(e) };
+    } else if (strumento === 'testo') {
+      const t = e.target.closest('.lav-testo');
+      chiediTesto(t ? L.tratti[+t.dataset.t].t : '').then(v => {
+        if (v === null) return;
+        cambia(() => { if (t) { if (v) L.tratti[+t.dataset.t].t = v; else L.tratti.splice(+t.dataset.t, 1); } else if (v) L.tratti.push({ tipo: 'testo', c: colore, p: q, t: v }); });
+      });
+      return;
+    }
+    if (azione) svg.setPointerCapture?.(e.pointerId);
+  });
+  svg.addEventListener('pointermove', e => {
+    if (!azione) return;
+    const q = punto(e);
+    if (azione.tipo === 'pezzo') { const p = L.pezzi[azione.i]; p.p = dentro([q[0] + azione.off[0], q[1] + azione.off[1]]).map(v => Math.round(v * 100) / 100); azione.el.setAttribute('transform', `translate(${p.p[0]} ${p.p[1]})`); azione.mosso = true; }
+    else if (azione.tipo === 'testo') { azione.g.p = dentro([q[0] + azione.off[0], q[1] + azione.off[1]]); azione.el.setAttribute('x', azione.g.p[0]); azione.el.setAttribute('y', azione.g.p[1]); azione.mosso = true; }
+    else if (azione.tipo === 'penna') { const pts = azione.g.punti; if (dist(pts[pts.length - 1], q) > 0.12) { pts.push(q); azione.el.setAttribute('d', ptsD(pts)); } }
+    else if (azione.tipo === 'freccia') { azione.g.a = q; $('.g-temp', svg).innerHTML = trattiMarkup([azione.g], vert); }
+    else if (azione.tipo === 'gomma') { svg.releasePointerCapture?.(e.pointerId); if (cancellaSotto(e)) azione.tolti = true; }
+  });
+  const fine = () => {
+    if (!azione) return;
+    const a = azione; azione = null;
+    if (a.tipo === 'pezzo' || a.tipo === 'testo') { a.el.classList?.remove('presa'); if (a.mosso) { futuro.length = 0; aggiornaBarra(); salvaPresto(); } else passato.pop(); }
+    else if (a.tipo === 'penna') { cambia(() => L.tratti.push(a.g)); }
+    else if (a.tipo === 'freccia') { if (dist(a.g.da, a.g.a) > 0.6) cambia(() => L.tratti.push(a.g)); else $('.g-temp', svg).innerHTML = ''; }
+    else if (a.tipo === 'gomma') { if (a.tolti) { futuro.length = 0; aggiornaBarra(); salvaPresto(); } else passato.pop(); }
+  };
+  svg.addEventListener('pointerup', fine); svg.addEventListener('pointercancel', fine);
+
+  const conta = tipo => L.pezzi.filter(p => p.tipo === tipo).length;
+  const clic = async e => {
+    const b = e.target.closest('button'); if (!b || !sez.contains(b)) return;
+    if (b.dataset.strum) { strumento = b.dataset.strum; aggiornaBarra(); return; }
+    if (b.dataset.colore) { colore = b.dataset.colore; if (strumento === 'sposta' || strumento === 'gomma') strumento = 'penna'; aggiornaBarra(); return; }
+    if (b.dataset.agg) {
+      const t = b.dataset.agg, [x, y, w, h] = BOX[L.campo], c = [x + w / 2, y + h / 2], sp = (L.pezzi.length % 6) * 0.9;
+      const lbl = t === 'noi' ? String(conta('noi') + conta('por') + 1) : t === 'avv' ? String(conta('avv') + 1) : '';
+      cambia(() => L.pezzi.push(pezzo(t, lbl, [r1(c[0] - 2.5 + sp), r1(c[1] - 2 + sp * 0.6)])));
+      strumento = 'sposta'; aggiornaBarra(); return;
+    }
+    const a = b.dataset.a;
+    if (a === 'annulla') ripristina(passato, futuro);
+    else if (a === 'ripeti') ripristina(futuro, passato);
+    else if (a === 'spessore') { spessore = spessore < 0.2 ? 0.22 : spessore < 0.3 ? 0.38 : 0.13; aggiornaBarra(); }
+    else if (a === 'tratteggio') { tratteggio = !tratteggio; if (strumento !== 'freccia') strumento = 'freccia'; aggiornaBarra(); }
+    else if (a === 'campo') cambia(() => { L.campo = L.campo === 'intero' ? 'meta' : 'intero'; L.pezzi = L.pezzi.map(p => ({ ...p, p: dentro(p.p) })); });
+    else if (a === 'pulisci') { if (L.tratti.length && confirm('Cancellare tutti i disegni di questa lavagna? Le pedine restano. Puoi sempre annullare.')) cambia(() => { L.tratti = []; }); }
+    else if (a === 'posizioni') cambia(() => { L.pezzi = pezziIniziali(L.campo); });
+    else if (a === 'schermo') { sez.classList.toggle('piena'); document.body.classList.toggle('lav-piena', sez.classList.contains('piena')); $('[data-a=schermo] span', sez).textContent = sez.classList.contains('piena') ? 'Esci' : 'Schermo intero'; }
+    else if (a === 'nuova') { await salvaOra(); const n = nuovaLavagna(lista.length + 1); lista.unshift(n); salvaPresto(); location.hash = '#/lavagna/' + encodeURIComponent(n.id); }
+    else if (a === 'rinomina') {
+      const dl = finestra(`<form method="dialog"><h2>Nome della lavagna</h2><label class="campo-form">Nome<input name="t" maxlength="40" required value="${esc(L.titolo)}"></label><div class="finestra-azioni"><button type="button" class="btn ghost" data-chiudi>Annulla</button><button class="btn primario" value="ok">Salva</button></div></form>`);
+      const inp = $('input', dl); inp.select();
+      dl.addEventListener('close', () => { const v = inp.value.trim(); if (dl.returnValue === 'ok' && v) { L.titolo = v; riempiScelta(); salvaPresto(); } });
+    } else if (a === 'elimina-lav') {
+      if (!confirm(`Eliminare la lavagna «${L.titolo}»? Non si può annullare.`)) return;
+      lista.splice(lista.indexOf(L), 1); if (!lista.length) lista.push(nuovaLavagna(1));
+      sporca = true; await salvaOra(); location.hash = '#/lavagna/' + encodeURIComponent(lista[0].id);
+    }
+  };
+  app.addEventListener('click', clic);
+  sel.addEventListener('change', async () => { await salvaOra(); location.hash = '#/lavagna/' + encodeURIComponent(sel.value); });
+  const tasti = e => {
+    if (e.target.closest('input, textarea, select, dialog')) return;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? ripristina(futuro, passato) : ripristina(passato, futuro); }
+    else if (e.key === 'Escape' && sez.classList.contains('piena')) $('[data-a=schermo]', sez).click();
+  };
+  document.addEventListener('keydown', tasti);
+  const allaChiusura = () => { if (sporca) { scriviLavLocali(lista); salvaLavagne(true).catch(() => {}); } };
+  addEventListener('pagehide', allaChiusura);
+  const suGiro = () => { vert = mqVert.matches; disegna(); };
+  mqVert.addEventListener('change', suGiro);
+  pulisci = () => {
+    attivo = false; if (sporca) salvaOra(); mqVert.removeEventListener('change', suGiro);
+    app.removeEventListener('click', clic); document.removeEventListener('keydown', tasti); removeEventListener('pagehide', allaChiusura);
+    document.body.classList.remove('lav-piena');
+  };
+  riempiScelta(); disegna(); aggiornaBarra();
+  stato.textContent = st.editor ? '' : 'Si salva su questo telefono';
+  if (appena) { sporca = true; salvaOra(); }
+}
+
 function route() {
   if (ignoraHash) { ignoraHash = false; return; }
   pulisci?.(); pulisci = null; hashPrec = location.hash; // uscendo, l'editor e la rosa salvano da soli
@@ -1158,6 +1422,7 @@ function route() {
   else if (v === 'nuovo') vistaEditor(null);
   else if (v === 'copia' && dec) vistaEditor(dec, true);
   else if (v === 'rosa') vistaRosa();
+  else if (v === 'lavagna') vistaLavagna(dec);
   else vistaLista();
 }
 

@@ -2,3 +2,5 @@ backup/
 server.log
 .DS_Store
 .impeccable/
+lavagne.json
+lavagne.tmp

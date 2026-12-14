@@ -25,6 +25,7 @@ PORT = int(os.environ.get("FUTSAL_PORT", "5078"))
 ROOT = Path(__file__).resolve().parent
 DATI = Path(os.environ.get("FUTSAL_DATI", ROOT / "schemi.json"))
 BACKUP = DATI.parent / "backup"
+LAVAGNE = DATI.parent / "lavagne.json"   # lavagne tattiche: restano sul Mac, mai pubblicate
 ACCESSO = Path(os.environ.get("FUTSAL_ACCESSO", Path.home() / "Library/Application Support/Futsal Schemi/accesso.json"))
 COOKIE = "fgs_allenatore"
 TENTATIVI_MAX = 5          # codici sbagliati di fila prima del blocco
@@ -127,6 +128,10 @@ class Gestore(SimpleHTTPRequestHandler):
             return self.risposta(200, {"indirizzi": indirizzi(), "codice": leggi_accesso()["codice"]})
         if percorso == "/schemi.json" and not self.sbloccato():
             return self.risposta(403, {"errore": "serve il codice allenatore"})
+        if percorso == "/lavagne.json":
+            if not self.sbloccato():
+                return self.risposta(403, {"errore": "serve il codice allenatore"})
+            return self.risposta(200, json.loads(LAVAGNE.read_text("utf-8")) if LAVAGNE.is_file() else {"lavagne": []})
         nome = STATICI.get(percorso)
         if not nome and percorso.startswith("/fonts/") and percorso.endswith(".woff2") and "/" not in percorso[7:] and ".." not in percorso:
             nome = percorso[1:]
@@ -155,6 +160,8 @@ class Gestore(SimpleHTTPRequestHandler):
             return self.risposta(401, {"errore": "serve il codice allenatore: riapri la pagina e inseriscilo"})
         if percorso == "/api/salva":
             return self.salva()
+        if percorso == "/api/lavagne":
+            return self.salva_lavagne()
         if percorso == "/api/pubblica":
             return self.pubblica()
         return self.risposta(404, {"errore": "non trovato"})
@@ -205,6 +212,29 @@ class Gestore(SimpleHTTPRequestHandler):
         tmp = DATI.with_suffix(".tmp")
         tmp.write_text(json.dumps(dati, ensure_ascii=False, indent=1), "utf-8")
         os.replace(tmp, DATI)
+        return self.risposta(200, {"ok": True})
+
+    def salva_lavagne(self):
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            if n <= 0 or n > MAX_BYTES:
+                raise ValueError("dimensione non valida")
+            dati = json.loads(self.rfile.read(n).decode("utf-8"))
+            if not isinstance(dati, dict) or not isinstance(dati.get("lavagne"), list):
+                raise ValueError("formato non valido")
+        except (ValueError, UnicodeDecodeError) as e:
+            return self.risposta(400, {"errore": f"dati non validi: {e}"})
+        if LAVAGNE.is_file():
+            # copia della versione precedente, al massimo una ogni 5 minuti
+            BACKUP.mkdir(exist_ok=True)
+            prec = sorted(BACKUP.glob("lavagne-*.json"))
+            if not prec or time.time() - prec[-1].stat().st_mtime >= BACKUP_OGNI:
+                (BACKUP / time.strftime("lavagne-%Y%m%d-%H%M%S.json")).write_bytes(LAVAGNE.read_bytes())
+                for vecchio in sorted(BACKUP.glob("lavagne-*.json"))[:-KEEP_BACKUP]:
+                    vecchio.unlink()
+        tmp = LAVAGNE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(dati, ensure_ascii=False), "utf-8")
+        os.replace(tmp, LAVAGNE)
         return self.risposta(200, {"ok": True})
 
     def pubblica(self):

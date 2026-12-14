@@ -485,3 +485,57 @@ dialog.finestra::backdrop { background: rgba(7, 13, 20, .55); }
 .passi-telefono { display: grid; gap: 12px; padding-left: 20px; margin: 12px 0; line-height: 1.45; }
 .passi-telefono code { font-size: 15px; background: rgba(15, 42, 68, .08); padding: 2px 6px; border-radius: 4px; word-break: break-all; }
 .codice-grande { font: 700 30px/1 var(--f-titolo); letter-spacing: .25em; color: inherit; display: inline-block; margin-left: 6px; }
+
+/* lavagna tattica */
+.lavagna { display: flex; flex-direction: column; gap: 10px; min-height: calc(100dvh - var(--testata-h) - env(safe-area-inset-top) - 60px); }
+.lav-testa { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lav-scelta select { font: 700 20px/1 var(--f-titolo); text-transform: uppercase; letter-spacing: .02em; color: var(--testo); background: var(--pannello); border: 1px solid var(--bordo); border-radius: 8px; padding: 6px 10px; max-width: 60vw; }
+.lav-stato { margin-left: auto; }
+.lav-barra { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.lav-gruppo { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lav-barra .strum svg { width: 22px; height: 12px; }
+.lav-barra .strum[data-a=schermo] svg { width: 16px; height: 16px; fill: currentColor; }
+.lav-barra .strum:disabled { opacity: .4; cursor: default; }
+.lav-colore { width: 32px; height: 32px; border-radius: 50%; background: var(--c); border: 2px solid var(--bordo); cursor: pointer; padding: 0; box-shadow: inset 0 0 0 2px var(--pannello); }
+.lav-colore.on { border-color: var(--enfasi); box-shadow: inset 0 0 0 2px var(--pannello), 0 0 0 2px var(--enfasi); }
+.lav-host { flex: 1; min-height: 260px; display: flex; align-items: center; justify-content: center; }
+.lav-campo { width: 100%; height: 100%; max-height: calc(100dvh - var(--testata-h) - env(safe-area-inset-top) - 150px); touch-action: none; filter: drop-shadow(0 10px 18px rgba(15, 42, 68, .22)); }
+.lav-campo[data-strumento=sposta] .lav-pezzo, .lav-campo[data-strumento=sposta] .lav-testo { cursor: grab; }
+.lav-campo[data-strumento=penna], .lav-campo[data-strumento=freccia], .lav-campo[data-strumento=testo] { cursor: crosshair; }
+.lav-campo[data-strumento=gomma] { cursor: cell; }
+.lav-pezzo.presa { cursor: grabbing; }
+.lav-tratto { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.lav-alone { fill: none; stroke: rgba(15, 42, 68, .55); stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.lav-hit { fill: none; stroke: transparent; stroke-width: .9; stroke-linecap: round; pointer-events: none; }
+.lav-campo[data-strumento=gomma] .lav-hit { pointer-events: stroke; }
+.lav-campo:not([data-strumento=sposta]):not([data-strumento=gomma]) .lav-pezzo { pointer-events: none; }
+.lav-campo[data-strumento=penna] .lav-testo, .lav-campo[data-strumento=freccia] .lav-testo { pointer-events: none; }
+.lav-testo { font: 700 1.15px var(--f-titolo); letter-spacing: .03em; text-transform: uppercase; text-anchor: middle; dominant-baseline: central; stroke: var(--navy); stroke-width: .3; paint-order: stroke; stroke-linejoin: round; user-select: none; -webkit-user-select: none; }
+.lav-testo[data-chiaro] { stroke: #ffffff; }
+.lav-cono path { fill: #ffffff; stroke: var(--navy); stroke-width: .1; stroke-linejoin: round; }
+.lav-cono rect { fill: var(--navy); }
+.lav-cono { filter: drop-shadow(0 .1px .12px rgba(0, 0, 0, .45)); }
+.lavagna.piena { position: fixed; inset: 0; z-index: 50; background: var(--bg); min-height: 0; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.lavagna.piena .lav-campo { max-height: calc(100dvh - 120px); }
+body.lav-piena { overflow: hidden; }
+.lav-riga { display: contents; }
+.lav-campo.vert .lav-testo { font-size: 1.3px; }
+@media (max-width: 759px) {
+  .lavagna { gap: 6px; height: calc(100dvh - var(--testata-h) - env(safe-area-inset-top) - 56px - env(safe-area-inset-bottom)); min-height: 0; }
+  .lav-testa .btn.piccolo.indietro span { display: none; }
+  .lavagna.piena { height: 100dvh; }
+  .lav-testa { flex-wrap: nowrap; gap: 2px; }
+  .lav-scelta { min-width: 110px; flex: 1; }
+  .lav-scelta select { width: 100%; font-size: 17px; padding: 5px 8px; }
+  .lav-testa .btn.piccolo { padding: 0 7px; min-height: 34px; font-size: 13px; }
+  .lav-testa .btn.piccolo svg { width: 16px; height: 16px; }
+  .lav-stato { display: none; }
+  .lav-barra { display: grid; gap: 6px; }
+  .lav-riga { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .lav-riga::-webkit-scrollbar { display: none; }
+  .lav-gruppo { flex-wrap: nowrap; }
+  .lav-barra .strum { min-height: 38px; padding: 0 10px; white-space: nowrap; font-size: 13px; }
+  .lav-colore { width: 30px; height: 30px; flex: none; }
+  .lav-host { min-height: 0; }
+  .lav-campo, .lavagna.piena .lav-campo { max-height: none; }
+}
