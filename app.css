@@ -472,3 +472,5 @@ dialog.finestra::backdrop { background: rgba(7, 13, 20, .55); }
 .scheda { position: relative; }
 .novita { position: absolute; top: 10px; left: 10px; z-index: 1; background: #ffffff; color: var(--navy); border: 2px solid var(--navy); border-radius: 6px; padding: 3px 8px; font: 700 13px/1 var(--f-titolo); letter-spacing: .06em; text-transform: uppercase; box-shadow: 0 2px 6px rgba(7, 13, 20, .35); }
 .conta-novita { color: var(--testo); font-weight: 600; }
+.avviso-server { background: #fff4e0; color: #5a3b00; border-bottom: 1px solid #e8c88a; padding: 12px 20px; font-size: 15px; line-height: 1.4; }
+.avviso-server strong { margin-right: 4px; }

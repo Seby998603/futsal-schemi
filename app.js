@@ -1167,13 +1167,27 @@ async function avvio() {
   document.getElementById('nome-squadra').textContent = SQ.nome;
   document.getElementById('stemma').textContent = SQ.sigla || SQ.nome.split(/\s+/).map(w => w[0]).join('').slice(0, 3);
 
-  if (['localhost', '127.0.0.1'].includes(location.hostname)) {
-    try { const r = await fetch('api/stato', { cache: 'no-store' }); if (r.ok) st.editor = (await r.json()).editor === true; } catch { /* nessun server locale */ }
+  const locale = ['localhost', '127.0.0.1'].includes(location.hostname);
+  const statoServer = async () => { try { const r = await fetch('api/stato', { cache: 'no-store' }); return r.ok && (await r.json()).editor === true; } catch { return false; } };
+  if (locale) {
+    st.editor = await statoServer();
+    // sul Mac senza server (es. appena acceso, mentre parte): lo si dice chiaramente e si riprova da soli
+    if (!st.editor) {
+      const av = document.createElement('div'); av.className = 'avviso-server'; av.setAttribute('role', 'alert');
+      av.innerHTML = '<strong>Il server dell\'allenatore non risponde ancora.</strong> Riprovo da solo: appena parte si apre la modalità allenatore. Se dopo un minuto non succede niente, riapri «Futsal Schemi» dal Desktop.';
+      document.querySelector('.testata').after(av);
+      const prova = setInterval(async () => { if (await statoServer()) { clearInterval(prova); location.reload(); } }, 2000);
+    }
   }
   document.getElementById('modalita').hidden = !st.editor;
   const segnaRete = () => { document.getElementById('offline').hidden = navigator.onLine; };
   addEventListener('online', segnaRete); addEventListener('offline', segnaRete); segnaRete();
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { /* niente offline, il sito funziona lo stesso */ });
+  // la copia offline serve ai giocatori sul sito; sul Mac dell'allenatore si lavora sempre sui file veri
+  if ('serviceWorker' in navigator) {
+    if (!locale && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { /* niente offline, il sito funziona lo stesso */ });
+    else navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(() => {});
+  }
+  if (locale && 'caches' in window) caches.keys().then(k => k.forEach(n => caches.delete(n))).catch(() => {});
   document.body.classList.toggle('allenatore', st.editor);
   try {
     const r = await fetch('schemi.json?t=' + Date.now(), { cache: 'no-store' });
