@@ -612,3 +612,16 @@ dialog.finestra.finestra-img { width: min(720px, calc(100vw - 24px)); }
 @keyframes stemma-entra { from { transform: scale(.82); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes testo-entra { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { #avvio img, #avvio strong { animation: none; } #avvio { transition: none; } }
+
+/* animazione: scia, arrivo e cambio fase */
+.scia { fill: none; stroke: rgba(255, 255, 255, .55); stroke-width: .5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.scia-avv { stroke: rgba(214, 39, 24, .45); }
+.scia-palla { stroke: rgba(255, 210, 31, .8); stroke-width: .28; stroke-dasharray: .1 .45; }
+.g-temp.svanisce .scia { transition: opacity .8s ease; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .pedina.arrivo .corpo { animation: arrivo .55s ease-out; }
+  .tabellone.cambio .tb-n { animation: cambio-fase .6s ease-out; }
+}
+@keyframes arrivo { 0% { stroke-width: .5; stroke: var(--giallo); } 100% { } }
+@keyframes cambio-fase { 0% { color: var(--giallo); transform: scale(1.25); } 100% { transform: none; } }
+.tb-n { display: inline-block; }

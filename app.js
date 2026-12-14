@@ -467,7 +467,12 @@ function creaPlayer(campo, getS, onAgg) {
         if (f) curve[id] = f.c.map(Number);
       }
       const conduce = s.fasi[da].palla && s.fasi[da].palla === s.fasi[a].palla ? s.fasi[da].palla : null;
+      // scia: chi si muove lascia una traccia che poi svanisce, così si capisce da dove arriva
+      const scie = riduciMoto() ? [] : Object.keys({ ...P0, ...P1 }).filter(id => P0[id] && P1[id] && dist(P0[id], P1[id]) > 0.6);
+      const tracce = Object.fromEntries(scie.map(id => [id, [P0[id]]]));
+      const volo = !conduce && P0.palla && P1.palla && dist(P0.palla, P1.palla) > 0.6;
       occupato = true; campo.frecceVisibili(false);
+      campo.gT.classList.remove('svanisce'); campo.gT.innerHTML = '';
       onAgg(a, inCorso, true); // nota e contatore passano subito alla fase in arrivo
       const passo = now => {
         if (tk !== token) { occupato = false; return res(false); }
@@ -478,7 +483,21 @@ function creaPlayer(campo, getS, onAgg) {
         }
         if (conduce && pos[conduce] && pos.palla) pos.palla = [pos[conduce][0] + OFF_P, pos[conduce][1] + OFF_P];
         campo.sposta(pos);
-        if (t < 1) requestAnimationFrame(passo); else { occupato = false; mostra(a); res(true); }
+        if (scie.length) {
+          for (const id of scie) tracce[id].push(pos[id]);
+          campo.gT.innerHTML = scie.map(id => `<path class="scia${id === 'palla' ? ' scia-palla' : AVV.includes(id) ? ' scia-avv' : ''}" d="M${tracce[id].map(q => `${r1(q[0] * 10) / 10} ${r1(q[1] * 10) / 10}`).join('L')}"/>`).join('');
+        }
+        // la palla in volo (passaggio o tiro) si ingrandisce un po' a metà strada
+        if (volo) campo.nodi.get('palla')?.setAttribute('transform', trPed(pos.palla, campo.k * (1 + 0.45 * 4 * k * (1 - k))));
+        if (t < 1) requestAnimationFrame(passo);
+        else {
+          occupato = false; mostra(a); res(true);
+          if (scie.length) {
+            const g = campo.gT; g.classList.add('svanisce');
+            setTimeout(() => { if (!occupato && g.classList.contains('svanisce')) { g.innerHTML = ''; } g.classList.remove('svanisce'); }, 900);
+            for (const id of scie) campo.nodi.get(id)?.classList.add('arrivo');
+          }
+        }
       };
       requestAnimationFrame(passo);
     });
@@ -914,7 +933,8 @@ function vistaSchema(id, faseIniz = 1) {
   const player = creaPlayer(campo, () => s, (i, c) => {
     agg?.(i, c);
     $('.fase-n', app).textContent = `Fase ${i + 1} di ${n}`;
-    $('.tb-n', app).textContent = due(i + 1);
+    const tb = $('.tb-n', app);
+    if (tb.textContent !== due(i + 1)) { tb.textContent = due(i + 1); const tab = $('.tabellone', app); tab.classList.remove('cambio'); void tab.offsetWidth; tab.classList.add('cambio'); }
     const nota = $('.fase-nota', app), t = s.fasi[i].nota;
     nota.textContent = t || (n > 1 ? 'Nessuna nota per questa fase.' : 'Schema a una sola fase: guarda le posizioni e le frecce.');
     nota.classList.toggle('vuota', !t);
