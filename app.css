@@ -1,6 +1,6 @@
 /* Futsal Schemi · direzione "Palazzetto"
    Parquet color miele, protezioni a muro navy, cifre da tabellone.
-   Regola dei colori: noi in blu con le strisce rosse, portiere azzurro col bordo giallo, avversari grigi, giallo solo palla e passaggi. */
+   Regola dei colori: noi in blu con le strisce rosse, portiere azzurro col bordo giallo, avversari verdi, giallo solo palla e passaggi. */
 
 @font-face { font-family: "Barlow"; font-weight: 400; font-display: swap; src: url("fonts/barlow-400-latin.woff2") format("woff2"); }
 @font-face { font-family: "Barlow"; font-weight: 500; font-display: swap; src: url("fonts/barlow-500-latin.woff2") format("woff2"); }
@@ -26,10 +26,10 @@
   /* campo (sovrascritti da config.js) */
   --c-gioc: #0b1d5c; --c-gioc-bordo: #0b1d5c; --c-gioc-testo: #ffffff; --c-gioc-strisce: #d62718;
   --c-por: #2ea3f2; --c-por-testo: #0b1d5c; --c-por-bordo: #ffd21f;
-  --c-avv: #3d4452; --c-avv-testo: #ffffff;
+  --c-avv: #1e8a3a; --c-avv-testo: #ffffff;
   --c-palla: #ffd21f;
   --c-parquet: #d9a066; --c-parquet-venatura: #b97a43; --c-area: #12398f; --c-bordo-campo: #0b1d5c; --c-linee: #ffffff;
-  --c-movimento: #0b1d5c; --c-movimento-avv: #5d6575;
+  --c-movimento: #0b1d5c; --c-movimento-avv: #3c7d4e;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -662,7 +662,7 @@ i.cat-inattive { background: var(--giallo); color: var(--navy); }
 .gruppo.evidenza h2::before { background: var(--giallo); }
 
 /* campo a gesso: lavagna verde, linee bianche un po' sporche */
-.gesso { --c-parquet: #24493a; --c-parquet-venatura: #2f5a48; --c-area: rgba(255, 255, 255, .07); --c-bordo-campo: #16302a; --c-linee: #f1eee2; --c-movimento: #f1eee2; --c-movimento-avv: #a3aca7; }
+.gesso { --c-parquet: #24493a; --c-parquet-venatura: #2f5a48; --c-area: rgba(255, 255, 255, .07); --c-bordo-campo: #16302a; --c-linee: #f1eee2; --c-movimento: #f1eee2; --c-movimento-avv: #9fd9ab; --c-avv: #3fb35c; }
 .gesso #pat-parquet .giunto { opacity: 0; }
 .gesso #pat-parquet .listone { opacity: .14; }
 .gesso .terreno .linee, .gesso .terreno .porte rect { filter: url(#fl-gesso); stroke-width: .14; opacity: .92; }

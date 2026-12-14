@@ -14,7 +14,7 @@ window.SQUADRA = {
     testoGiocatore: "#ffffff",
     portiere: "#2ea3f2",        // maglia portiere (azzurro, bordo giallo)
     testoPortiere: "#0b1d5c",
-    avversario: "#3d4452",      // avversari in grigio scuro: non c'entrano con i nostri colori
+    avversario: "#1e8a3a",      // avversari in verde: si distinguono subito dai nostri
     testoAvversario: "#ffffff",
     palla: "#ffd21f",
     parquet: "#d9a066",
