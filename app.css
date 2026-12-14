@@ -591,3 +591,9 @@ dialog.finestra.finestra-img { width: min(720px, calc(100vw - 24px)); }
   .solo-stretto { display: inline-flex !important; }
   .avv-scheda { padding: 14px; }
 }
+
+/* editor: selezione multipla */
+.pedina.selez .corpo { stroke: #2ea3f2; stroke-width: .26; }
+.pedina.selez.palla .corpo { stroke-width: .16; }
+.lasso { fill: rgba(46, 163, 242, .14); stroke: #2ea3f2; stroke-width: .08; stroke-dasharray: .3 .2; pointer-events: none; }
+.sel-info { margin: 0; font-size: 14px; }

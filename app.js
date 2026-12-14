@@ -267,7 +267,7 @@ class Campo {
     host.innerHTML = `<svg class="campo${this.edit ? ' editabile' : ''}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(opz.etichetta || 'Campo da futsal')}"><defs><clipPath id="${cid}"><rect class="clip-rect"/></clipPath></defs><g class="radice"><g clip-path="url(#${cid})">${TERRENO}<g class="g-segni"></g><g class="g-frecce"></g><g class="g-temp"></g><g class="g-pedine"></g></g></g></svg>`;
     this.svg = host.firstElementChild; this.root = $('.radice', this.svg); this.clip = $('.clip-rect', this.svg);
     this.gS = $('.g-segni', this.svg); this.gF = $('.g-frecce', this.svg); this.gT = $('.g-temp', this.svg); this.gP = $('.g-pedine', this.svg);
-    this.nodi = new Map(); this.vert = false; this.fv = true; this.k = 1;
+    this.nodi = new Map(); this.vert = false; this.fv = true; this.k = 1; this.sel = new Set();
     this._rs = () => { if (!this.s) return; const v = this.calcVert(); if (v !== this.vert) { this.vert = v; this.layout(); this.ridisegna(); } };
     addEventListener('resize', this._rs);
     if (this.edit) this.ascolta();
@@ -290,6 +290,7 @@ class Campo {
     this.gS.innerHTML = segniMarkup(segni, this.vert, this.edit);
     this.gP.innerHTML = pedineMarkup(this.s, pos, this.vert, this.k, this.opz.nomi?.());
     this.nodi.clear(); $$('.pedina', this.gP).forEach(n => this.nodi.set(n.dataset.id, n));
+    for (const id of this.sel) this.nodi.get(id)?.classList.add('selez');
     this.gF.innerHTML = frecceMarkup(frecce, this.edit, pos, this.k);
     this.frecceVisibili(fv);
     if (this.focus) this.applicaFocus();
@@ -321,6 +322,11 @@ class Campo {
   sposta(pos) { for (const [id, n] of this.nodi) { const q = pos[id]; if (q) n.setAttribute('transform', trPed(q, this.k)); } }
   frecceVisibili(v) { this.fv = v; this.gF.classList.toggle('nascoste', !v); this.gS.classList.toggle('nascoste', !v); }
   punto(e) { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(this.root.getScreenCTM().inverse()); return [p.x, p.y]; }
+  seleziona(ids) {
+    this.sel = new Set(ids);
+    for (const [id, n] of this.nodi) n.classList.toggle('selez', this.sel.has(id));
+    this.opz.selezione?.(this.sel.size);
+  }
   distruggi() { removeEventListener('resize', this._rs); }
   ascolta() {
     const svg = this.svg, o = this.opz;
@@ -332,8 +338,15 @@ class Campo {
       if (t === 'sposta') {
         if (nodo) {
           const id = nodo.dataset.id, q = this.pos[id];
-          this.drag = { id, off: [q[0] - p[0], q[1] - p[1]], mosso: false };
-          o.inizioModifica(); nodo.classList.add('presa');
+          // ⇧ o ⌘ + clic: aggiunge o toglie dalla selezione
+          if (e.shiftKey || e.metaKey || e.ctrlKey) { const s = new Set(this.sel); s.has(id) ? s.delete(id) : s.add(id); this.seleziona(s); return; }
+          if (!this.sel.has(id)) this.seleziona([id]);
+          const gruppo = [...this.sel].filter(x => this.pos[x]);
+          this.drag = { id, gruppo, da: p, orig: Object.fromEntries(gruppo.map(x => [x, [...this.pos[x]]])), off: [q[0] - p[0], q[1] - p[1]], mosso: false };
+          o.inizioModifica(); gruppo.forEach(x => this.nodi.get(x)?.classList.add('presa'));
+        } else if (!man && !rotB && !sg && !fr) {
+          // trascinando sul vuoto si disegna un riquadro che seleziona più pedine
+          this.lasso = { da: p, a: p };
         } else if (man) {
           this.curva = { i: +man.dataset.i, mosso: false }; o.inizioModifica();
         } else if (rotB) {
@@ -358,7 +371,13 @@ class Campo {
       svg.setPointerCapture(e.pointerId); e.preventDefault();
     });
     svg.addEventListener('pointermove', e => {
-      if (this.drag) {
+      if (this.drag && this.drag.gruppo.length > 1) {
+        const p = this.punto(e), dx = p[0] - this.drag.da[0], dy = p[1] - this.drag.da[1];
+        for (const x of this.drag.gruppo) { const q = limita([this.drag.orig[x][0] + dx, this.drag.orig[x][1] + dy], this.s.campo); this.pos[x] = q; this.nodi.get(x)?.setAttribute('transform', trPed(q, this.k)); }
+        const chi = o.portatore?.();
+        if (chi && this.drag.gruppo.includes(chi) && !this.drag.gruppo.includes('palla') && this.pos.palla) { this.pos.palla = piedi(this.pos[chi]); this.nodi.get('palla')?.setAttribute('transform', trPed(this.pos.palla, this.k)); }
+        this.drag.mosso = true;
+      } else if (this.drag) {
         const p = this.punto(e), q = limita([p[0] + this.drag.off[0], p[1] + this.drag.off[1]], this.s.campo);
         this.pos[this.drag.id] = q; this.drag.mosso = true;
         this.nodi.get(this.drag.id)?.setAttribute('transform', trPed(q, this.k));
@@ -366,6 +385,10 @@ class Campo {
         if (this.drag.id !== 'palla' && o.portatore?.() === this.drag.id && this.pos.palla) {
           this.pos.palla = piedi(q); this.nodi.get('palla')?.setAttribute('transform', trPed(this.pos.palla, this.k));
         }
+      } else if (this.lasso) {
+        this.lasso.a = this.punto(e);
+        const r = rettangolo(this.lasso.da, this.lasso.a);
+        this.gT.innerHTML = `<rect class="lasso" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}"/>`;
       } else if (this.curva) {
         const f = this.frecce[this.curva.i], m = this.punto(e), mid = [(+f.da[0] + +f.a[0]) / 2, (+f.da[1] + +f.a[1]) / 2];
         if (dist(m, mid) < 0.45) delete f.c; // vicino alla retta: torna dritta
@@ -391,7 +414,14 @@ class Campo {
       }
     });
     const fine = () => {
-      if (this.drag) { const { id, mosso } = this.drag; this.nodi.get(id)?.classList.remove('presa'); this.drag = null; o.fineModifica(mosso, id); }
+      if (this.drag) {
+        const { id, mosso, gruppo } = this.drag; gruppo.forEach(x => this.nodi.get(x)?.classList.remove('presa')); this.drag = null;
+        o.fineModifica(mosso, gruppo.length > 1 ? null : id);
+      } else if (this.lasso) {
+        const r = rettangolo(this.lasso.da, this.lasso.a); this.lasso = null; this.gT.innerHTML = '';
+        const dentro = Object.entries(this.pos).filter(([, q]) => q[0] >= r.x && q[0] <= r.x + r.w && q[1] >= r.y && q[1] <= r.y + r.h).map(([id]) => id);
+        this.seleziona(r.w < 0.3 && r.h < 0.3 ? [] : dentro);
+      }
       else if (this.curva) { const { mosso } = this.curva; this.curva = null; o.fineModifica(mosso); }
       else if (this.dragS) { const { mosso } = this.dragS; this.dragS = null; o.fineModifica(mosso); }
       else if (this.gira) { const { mosso } = this.gira; this.gira = null; o.fineModifica(mosso); }
@@ -961,6 +991,7 @@ function vistaEditor(id, copia = false) {
       <a class="btn ghost" data-a="esci" href="${esiste ? '#/s/' + encodeURIComponent(d.id) : '#/'}">← Esci</a>
       <span class="stato-salv"></span><div class="spazio"></div>
       <button class="btn ghost" data-a="annulla" title="Annulla l'ultima modifica (⌘Z)">Annulla</button>
+      <button class="btn ghost" data-a="ripeti" title="Rifà la modifica annullata (⌘⇧Z)">Ripeti</button>
       <button class="btn primario" data-a="salva" title="Salva (⌘S)">Salva</button>
     </div>
     <div class="ed-griglia">
@@ -972,12 +1003,15 @@ function vistaEditor(id, copia = false) {
           <button class="btn piccolo ghost" data-a="pulisci-frecce">Togli frecce</button>
         </div>
         <div class="campo-host"></div>
+        <p class="sel-info tenue" hidden></p>
         ${controlliMarkup()}
         <div class="fasi-box">
           <div class="fasi-testa"><strong class="fase-n"></strong>
             <div class="fasi-azioni">
               <button class="btn piccolo primario" data-a="nuova-fase" title="Copia questa fase come punto di partenza della successiva">+ Nuova fase</button>
               <button class="btn piccolo ghost" data-a="importa" title="Inserisci dopo questa fase le fasi di un altro schema">Copia fasi da…</button>
+              <button class="btn piccolo ghost" data-a="copia-segni" title="Copia frecce, zone, blocchi ed etichette di questa fase (⌘C)">Copia frecce e segni</button>
+              <button class="btn piccolo ghost" data-a="incolla-segni" title="Incolla in questa fase frecce e segni copiati (⌘V)">Incolla</button>
               <button class="btn piccolo ghost" data-a="fase-sx" title="Scambia questa fase con la precedente">Sposta prima</button>
               <button class="btn piccolo ghost" data-a="fase-dx" title="Scambia questa fase con la successiva">Sposta dopo</button>
               <button class="btn piccolo ghost pericolo" data-a="elimina-fase">Elimina fase</button>
@@ -995,7 +1029,7 @@ function vistaEditor(id, copia = false) {
         <datalist id="dl-rosa">${st.rosa.giocatori.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
         <label class="interruttore"><input type="checkbox" name="evidenza"${d.evidenza ? ' checked' : ''}> In evidenza in cima all'elenco</label>
         <details class="aiuto"><summary>Come si usa</summary><ol>
-          <li>Posiziona pedine e palla con <b>Sposta</b>.</li>
+          <li>Posiziona pedine e palla con <b>Sposta</b>. Per spostarne più insieme trascina sul vuoto per fare un riquadro (o ⇧+clic sulle pedine), poi trascinane una. Le frecce della tastiera le spostano di poco.</li>
           <li>Premi <b>+ Nuova fase</b>: la fase viene copiata, sposta le pedine dove arrivano.</li>
           <li>Torna alla fase precedente e premi <b>Frecce automatiche</b>, oppure disegna le frecce a mano trascinando sul campo.</li>
           <li>Con <b>Sposta</b>, trascina il pallino a metà di una freccia per curvarla (doppio clic la raddrizza).</li>
@@ -1003,7 +1037,8 @@ function vistaEditor(id, copia = false) {
           <li>Lascia la palla su una pedina per attaccarla: la segue negli spostamenti e nell'animazione.</li>
           <li><b>Zona</b> evidenzia un'area, <b>Etichetta</b> scrive sul campo; si copiano nella fase nuova.</li>
           <li>Prova con ▶. Tutto si salva da solo mentre lavori (anche se chiudi la finestra); <b>Salva</b> salva subito. Dall'elenco, <b>Pubblica sul sito</b> per mandarlo ai giocatori.</li>
-        </ol><p>Scorciatoie: S M P T B Z E G per gli strumenti, spazio play, ⌘Z annulla, ⌘S salva.</p></details>
+          <li><b>Copia frecce e segni</b> e poi <b>Incolla</b> riportano frecce, zone, blocchi ed etichette in un'altra fase, anche di un altro schema.</li>
+        </ol><p>Scorciatoie: S M P T B Z E G per gli strumenti, spazio play, ⌘Z annulla, ⌘⇧Z ripeti, ⌘C/⌘V copia e incolla i segni, frecce per spostare le pedine scelte, Esc toglie la selezione, ⌘S salva.</p></details>
         <div class="zona-pericolo"${esiste ? '' : ' hidden'}><a class="btn piccolo ghost" data-a="duplica" href="#/copia/${encodeURIComponent(d.id)}" title="Crea una copia dell'ultima versione salvata">Duplica schema</a><button class="btn piccolo pericolo" data-a="elimina">Elimina schema</button></div>
       </aside>
     </div>
@@ -1048,13 +1083,15 @@ function vistaEditor(id, copia = false) {
     })();
     return inCorso;
   }
-  const memo = () => { storico.push(JSON.stringify(d)); if (storico.length > 150) storico.shift(); };
+  const futuro = [];
+  const memo = () => { storico.push(JSON.stringify(d)); if (storico.length > 150) storico.shift(); futuro.length = 0; };
 
   const campo = new Campo($('.campo-host', app), {
     editabile: true,
     nomi: () => nomiDi(d),
     bloccato: () => player.occupato,
     inizioModifica: memo,
+    selezione: n => { const p = $('.sel-info', app); p.hidden = n < 2; p.textContent = `${n} pedine selezionate: trascinane una per spostarle insieme, Esc per togliere la selezione`; },
     fineModifica: (mosso, id) => {
       if (!mosso) { storico.pop(); return; }
       if (id === 'palla') aggancia(); else if (id && fase().palla === id) ridisegna();
@@ -1162,7 +1199,19 @@ function vistaEditor(id, copia = false) {
   });
 
   const azioni = {
-    salva, annulla,
+    salva, annulla, ripeti,
+    'copia-segni': () => {
+      const f = fase(); const n = f.frecce.length + (f.segni || []).length;
+      if (!n) { toast('In questa fase non ci sono frecce o segni da copiare'); return; }
+      st.appunti = clone({ frecce: f.frecce, segni: f.segni || [] });
+      toast(`Copiati ${n === 1 ? '1 elemento' : n + ' elementi'}: vai in un'altra fase (o in un altro schema) e premi «Incolla»`);
+    },
+    'incolla-segni': () => {
+      if (!st.appunti) { toast('Prima copia frecce e segni da una fase con «Copia frecce e segni»'); return; }
+      memo(); const f = fase(), a = clone(st.appunti);
+      f.frecce.push(...a.frecce); (f.segni ||= []).push(...a.segni);
+      ridisegna(); segna(); toast(`Incollati ${a.frecce.length + a.segni.length} elementi nella fase ${player.fase + 1}`);
+    },
     elimina: async () => {
       if (!confirm(`Eliminare definitivamente lo schema «${d.titolo || 'senza titolo'}»?`)) return;
       eliminato = true; clearTimeout(timer); await inCorso;
@@ -1238,7 +1287,15 @@ function vistaEditor(id, copia = false) {
   }
   function annulla() {
     if (!storico.length) { toast('Niente da annullare'); return; }
-    const snap = JSON.parse(storico.pop());
+    futuro.push(JSON.stringify(d));
+    applica(JSON.parse(storico.pop()));
+  }
+  function ripeti() {
+    if (!futuro.length) { toast('Niente da ripetere'); return; }
+    storico.push(JSON.stringify(d));
+    applica(JSON.parse(futuro.pop()));
+  }
+  function applica(snap) {
     for (const k of Object.keys(d)) delete d[k];
     Object.assign(d, snap);
     $('[name=titolo]', app).value = d.titolo; $('[name=categoria]', app).value = d.categoria; $('[name=descrizione]', app).value = d.descrizione;
@@ -1259,8 +1316,20 @@ function vistaEditor(id, copia = false) {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); salva(); return; }
     if (e.target.closest('input, textarea, select')) return;
-    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); annulla(); return; }
+    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? ripeti() : annulla(); return; }
+    if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); ripeti(); return; }
+    if (mod && e.key.toLowerCase() === 'c' && !getSelection()?.toString()) { e.preventDefault(); azioni['copia-segni'](); return; }
+    if (mod && e.key.toLowerCase() === 'v') { e.preventDefault(); azioni['incolla-segni'](); return; }
     if (mod) return;
+    if (e.key === 'Escape' && campo.sel.size) { campo.seleziona([]); return; }
+    // frecce della tastiera: spostano le pedine selezionate (⇧ = di più)
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (dir && campo.sel.size && st.strumento === 'sposta' && !player.occupato) {
+      e.preventDefault(); memo(); const passo = e.shiftKey ? 1 : 0.2, f = fase();
+      for (const id of campo.sel) if (f.pos[id]) f.pos[id] = limita([r1(f.pos[id][0] + dir[0] * passo), r1(f.pos[id][1] + dir[1] * passo)], d.campo);
+      if (f.palla && campo.sel.has(f.palla) && !campo.sel.has('palla')) f.pos.palla = piedi(f.pos[f.palla]);
+      ridisegna(); segna(); return;
+    }
     const s = STRUMENTI.find(x => x[2].toLowerCase() === e.key.toLowerCase());
     if (s) scegliStrumento(s[0]);
   };
