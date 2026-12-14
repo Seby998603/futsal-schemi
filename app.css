@@ -539,3 +539,20 @@ body.lav-piena { overflow: hidden; }
   .lav-host { min-height: 0; }
   .lav-campo, .lavagna.piena .lav-campo { max-height: none; }
 }
+
+/* da pubblicare e cronologia */
+.novita.da-pubbl { left: auto; right: 10px; background: #fff4e0; color: #6b4300; border-color: #c98a00; }
+.btn.attenzione { border-color: #c98a00; box-shadow: inset 0 0 0 1px #c98a00; }
+.cronologia { max-width: 900px; display: grid; gap: 14px; }
+.cronologia h1 { font: 700 44px/1 var(--f-titolo); text-transform: uppercase; }
+.cronologia > .btn { justify-self: start; }
+.copie { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.copia { background: var(--pannello); border: 1px solid var(--bordo); border-radius: var(--raggio); padding: 12px 14px; }
+.copia-testa { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.copia-testa > div:first-child { display: grid; gap: 2px; min-width: 0; }
+.copia-testa strong { font: 700 19px/1.1 var(--f-titolo); text-transform: uppercase; }
+.copia-testa .tenue { font-size: 14px; }
+.copia-azioni { display: flex; gap: 6px; }
+.copia-anteprima { margin-top: 12px; }
+.mini-griglia { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.elenco-semplice { margin: 0; padding-left: 20px; display: grid; gap: 4px; }

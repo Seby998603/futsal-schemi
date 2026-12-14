@@ -53,6 +53,36 @@ def valida(dati):
             raise ValueError("schema non valido")
 
 
+def fai_backup(file, prefisso, forza=False):
+    """Copia file in backup/ (al massimo una ogni BACKUP_OGNI secondi, salvo forza) e tiene le ultime KEEP_BACKUP."""
+    if not file.is_file():
+        return
+    BACKUP.mkdir(exist_ok=True)
+    prec = sorted(BACKUP.glob(f"{prefisso}-*.json"))
+    if not forza and prec and time.time() - prec[-1].stat().st_mtime < BACKUP_OGNI:
+        return
+    nome = BACKUP / time.strftime(f"{prefisso}-%Y%m%d-%H%M%S.json")
+    if nome.exists():
+        return
+    nome.write_bytes(file.read_bytes())
+    for vecchio in sorted(BACKUP.glob(f"{prefisso}-*.json"))[:-KEEP_BACKUP]:
+        vecchio.unlink()
+
+
+NOME_BACKUP = re.compile(r"^(schemi|lavagne)-\d{8}-\d{6}\.json$")
+
+
+def pubblicato():
+    """schemi.json così com'è sul sito (ultima pubblicazione su GitHub)."""
+    r = subprocess.run(["git", "show", "origin/main:schemi.json"], cwd=ROOT, capture_output=True, text=True)
+    if r.returncode != 0:
+        return None
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return None
+
+
 def leggi_accesso():
     try:
         a = json.loads(ACCESSO.read_text("utf-8"))
@@ -128,6 +158,17 @@ class Gestore(SimpleHTTPRequestHandler):
             return self.risposta(200, {"indirizzi": indirizzi(), "codice": leggi_accesso()["codice"]})
         if percorso == "/schemi.json" and not self.sbloccato():
             return self.risposta(403, {"errore": "serve il codice allenatore"})
+        if percorso.startswith("/api/") and percorso not in ("/api/stato", "/api/telefono") and not self.sbloccato():
+            return self.risposta(403, {"errore": "serve il codice allenatore"})
+        if percorso == "/api/da-pubblicare":
+            return self.da_pubblicare()
+        if percorso == "/api/backup":
+            return self.elenco_backup()
+        if percorso.startswith("/api/backup/"):
+            nome = percorso[len("/api/backup/"):]
+            if not NOME_BACKUP.match(nome) or not (BACKUP / nome).is_file():
+                return self.risposta(404, {"errore": "copia non trovata"})
+            return self.risposta(200, json.loads((BACKUP / nome).read_text("utf-8")))
         if percorso == "/lavagne.json":
             if not self.sbloccato():
                 return self.risposta(403, {"errore": "serve il codice allenatore"})
@@ -162,6 +203,8 @@ class Gestore(SimpleHTTPRequestHandler):
             return self.salva()
         if percorso == "/api/lavagne":
             return self.salva_lavagne()
+        if percorso == "/api/ripristina":
+            return self.ripristina()
         if percorso == "/api/pubblica":
             return self.pubblica()
         return self.risposta(404, {"errore": "non trovato"})
@@ -202,13 +245,7 @@ class Gestore(SimpleHTTPRequestHandler):
             valida(dati)
         except (ValueError, UnicodeDecodeError) as e:
             return self.risposta(400, {"errore": f"dati non validi: {e}"})
-        BACKUP.mkdir(exist_ok=True)
-        precedenti = sorted(BACKUP.glob("schemi-*.json"))
-        recente = precedenti and time.time() - precedenti[-1].stat().st_mtime < BACKUP_OGNI
-        if DATI.exists() and not recente:
-            (BACKUP / time.strftime("schemi-%Y%m%d-%H%M%S.json")).write_bytes(DATI.read_bytes())
-            for vecchio in sorted(BACKUP.glob("schemi-*.json"))[:-KEEP_BACKUP]:
-                vecchio.unlink()
+        fai_backup(DATI, "schemi")
         tmp = DATI.with_suffix(".tmp")
         tmp.write_text(json.dumps(dati, ensure_ascii=False, indent=1), "utf-8")
         os.replace(tmp, DATI)
@@ -224,18 +261,49 @@ class Gestore(SimpleHTTPRequestHandler):
                 raise ValueError("formato non valido")
         except (ValueError, UnicodeDecodeError) as e:
             return self.risposta(400, {"errore": f"dati non validi: {e}"})
-        if LAVAGNE.is_file():
-            # copia della versione precedente, al massimo una ogni 5 minuti
-            BACKUP.mkdir(exist_ok=True)
-            prec = sorted(BACKUP.glob("lavagne-*.json"))
-            if not prec or time.time() - prec[-1].stat().st_mtime >= BACKUP_OGNI:
-                (BACKUP / time.strftime("lavagne-%Y%m%d-%H%M%S.json")).write_bytes(LAVAGNE.read_bytes())
-                for vecchio in sorted(BACKUP.glob("lavagne-*.json"))[:-KEEP_BACKUP]:
-                    vecchio.unlink()
+        fai_backup(LAVAGNE, "lavagne")
         tmp = LAVAGNE.with_suffix(".tmp")
         tmp.write_text(json.dumps(dati, ensure_ascii=False), "utf-8")
         os.replace(tmp, LAVAGNE)
         return self.risposta(200, {"ok": True})
+
+    def da_pubblicare(self):
+        # il confronto lo fa la pagina, che normalizza gli schemi come quando li mostra
+        sito = pubblicato()
+        return self.risposta(200, {"noto": sito is not None, "sito": sito})
+
+    def elenco_backup(self):
+        voci = []
+        for f in sorted(BACKUP.glob("*.json"), reverse=True) if BACKUP.is_dir() else []:
+            if not NOME_BACKUP.match(f.name):
+                continue
+            tipo, data, ora = f.stem.split("-")
+            try:
+                d = json.loads(f.read_text("utf-8"))
+                elenco = d.get("schemi" if tipo == "schemi" else "lavagne", [])
+                titoli = [str(x.get("titolo", "")) for x in elenco][:40]
+            except (OSError, ValueError):
+                titoli = []
+            voci.append({"nome": f.name, "tipo": tipo, "quando": f"{data[:4]}-{data[4:6]}-{data[6:]}T{ora[:2]}:{ora[2:4]}:{ora[4:]}", "titoli": titoli, "n": len(titoli)})
+        return self.risposta(200, {"copie": voci})
+
+    def ripristina(self):
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            nome = str(json.loads(self.rfile.read(min(max(n, 0), 1000)).decode("utf-8")).get("nome", ""))
+        except (ValueError, UnicodeDecodeError, AttributeError):
+            nome = ""
+        if not NOME_BACKUP.match(nome) or not (BACKUP / nome).is_file():
+            return self.risposta(404, {"errore": "copia non trovata"})
+        dati = json.loads((BACKUP / nome).read_text("utf-8"))
+        destinazione, prefisso = (DATI, "schemi") if nome.startswith("schemi-") else (LAVAGNE, "lavagne")
+        if prefisso == "schemi":
+            valida(dati)
+        fai_backup(destinazione, prefisso, forza=True)  # la versione attuale resta recuperabile
+        tmp = destinazione.with_suffix(".tmp")
+        tmp.write_text(json.dumps(dati, ensure_ascii=False, indent=1 if prefisso == "schemi" else None), "utf-8")
+        os.replace(tmp, destinazione)
+        return self.risposta(200, {"ok": True, "dati": dati})
 
     def pubblica(self):
         try:

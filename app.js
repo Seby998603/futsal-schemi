@@ -570,6 +570,7 @@ function vistaLista() {
       ${st.editor ? `<div class="azioni">
         <a class="btn" href="#/lavagna">Lavagna tattica</a>
         <a class="btn ghost" href="#/rosa">Rosa</a>
+        <a class="btn ghost" href="#/cronologia">Cronologia</a>
         ${['localhost', '127.0.0.1'].includes(location.hostname) ? '<button class="btn ghost" data-a="telefono">Telefono</button>' : ''}
         ${st.schemi.length > 1 ? `<button class="btn ghost${st.riordina ? ' on' : ''}" data-a="riordina" aria-pressed="${st.riordina}">${st.riordina ? 'Fine riordino' : 'Riordina'}</button>` : ''}
         <button class="btn" data-a="pubblica">Pubblica sul sito</button><a class="btn primario" href="#/nuovo">+ Nuovo schema</a></div>` : ''}
@@ -584,7 +585,7 @@ function vistaLista() {
   const scheda = (s, conCat, i, n) => st.riordina
     ? `<div class="scheda in-riordino" data-schema="${esc(s.id)}">${anteprimaSVG(s)}${meta(s, conCat)}
         <div class="riordina-tasti"><button class="btn piccolo" data-sposta="-1" ${i === 0 ? 'disabled' : ''}>Prima</button><button class="btn piccolo" data-sposta="1" ${i === n - 1 ? 'disabled' : ''}>Dopo</button></div></div>`
-    : `<a class="scheda" href="#/s/${encodeURIComponent(s.id)}">${(t => t ? `<span class="novita">${t}</span>` : '')(novita(s))}${anteprimaSVG(s)}${meta(s, conCat)}</a>`;
+    : `<a class="scheda" href="#/s/${encodeURIComponent(s.id)}">${(t => t ? `<span class="novita">${t}</span>` : '')(novita(s))}${(t => t ? `<span class="novita da-pubbl">${t}</span>` : '')(daPubblicare(s))}${anteprimaSVG(s)}${meta(s, conCat)}</a>`;
   const griglia = (lista, conCat) => `<div class="griglia">${lista.map((s, i) => scheda(s, conCat, i, lista.length)).join('')}</div>`;
   const disegna = () => {
     if (!st.schemi.length) {
@@ -629,6 +630,39 @@ function vistaLista() {
   });
   $('[data-a=pubblica]', app)?.addEventListener('click', pubblica);
   $('[data-a=telefono]', app)?.addEventListener('click', finestraTelefono);
+  if (st.editor) aggiornaDaPubblicare().then(cambiato => { if (cambiato && $('.lista', app)) { disegna(); segnaPubblica(); } else segnaPubblica(); });
+}
+// cosa è cambiato rispetto al sito: segnalato sulle schede e sul pulsante «Pubblica sul sito»
+let dp = null;
+const daPubblicare = s => !dp?.noto ? '' : dp.nuovi.includes(s.id) ? 'Da pubblicare: nuovo' : dp.modificati.includes(s.id) ? 'Da pubblicare' : '';
+async function aggiornaDaPubblicare() {
+  const prima = JSON.stringify(dp);
+  try {
+    const r = await fetch('api/da-pubblicare', { cache: 'no-store' });
+    if (r.ok) {
+      const j = await r.json();
+      if (!j.noto) dp = { noto: false };
+      else {
+        const ordina = o => JSON.stringify(o, (key, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(x => [x, v[x]])) : v);
+        const canon = s => ordina(normalizza(s));
+        const prima = new Map((j.sito.schemi || []).map(s => [s.id, canon(s)])), dopo = new Map(st.schemi.map(s => [s.id, canon(s)]));
+        const comuniOra = st.schemi.map(s => s.id).filter(i => prima.has(i)), comuniSito = (j.sito.schemi || []).map(s => s.id).filter(i => dopo.has(i));
+        dp = { noto: true, nuovi: [...dopo.keys()].filter(i => !prima.has(i)), modificati: [...dopo.keys()].filter(i => prima.has(i) && prima.get(i) !== dopo.get(i)),
+          eliminati: [...prima.keys()].filter(i => !dopo.has(i)).length, ordine: comuniOra.join() !== comuniSito.join(),
+          rosa: ordina(normalizzaRosa(j.sito.rosa)) !== ordina(st.rosa) };
+      }
+    }
+  } catch { /* resta com'era */ }
+  return JSON.stringify(dp) !== prima;
+}
+function segnaPubblica() {
+  const b = $('[data-a=pubblica]', app); if (!b || !dp?.noto) return;
+  const n = dp.nuovi.length + dp.modificati.length + dp.eliminati + (dp.rosa ? 1 : 0) + (dp.ordine ? 1 : 0);
+  b.classList.toggle('attenzione', n > 0);
+  b.textContent = n ? `Pubblica sul sito (${n})` : 'Pubblica sul sito';
+  const dett = [dp.nuovi.length && `${dp.nuovi.length} ${dp.nuovi.length === 1 ? 'schema nuovo' : 'schemi nuovi'}`, dp.modificati.length && `${dp.modificati.length} ${dp.modificati.length === 1 ? 'modificato' : 'modificati'}`,
+    dp.eliminati && `${dp.eliminati} ${dp.eliminati === 1 ? 'eliminato' : 'eliminati'}`, dp.rosa && 'rosa cambiata', dp.ordine && 'ordine cambiato'].filter(Boolean).join(', ');
+  b.title = n ? `Non ancora sul sito: ${dett}` : 'Il sito è aggiornato';
 }
 
 // ───────────────────────── vista: rosa ─────────────────────────
@@ -683,6 +717,7 @@ async function pubblica(e) {
   try { const r = await apiPost('api/pubblica'); toast(r.messaggio || 'Pubblicato!'); }
   catch (err) { toast(err.message, 'errore'); }
   finally { b.disabled = false; b.textContent = testo; }
+  await aggiornaDaPubblicare(); if ($('.lista', app)) vistaLista();
 }
 
 // ───────────────────────── vista: schema ─────────────────────────
@@ -1409,6 +1444,59 @@ async function vistaLavagna(id) {
   if (appena) { sporca = true; salvaOra(); }
 }
 
+// ───────────────────────── vista: cronologia ─────────────────────────
+// le copie automatiche (al massimo una ogni 5 minuti) di schemi e lavagne, con anteprima e ripristino
+async function vistaCronologia() {
+  document.title = `Cronologia · ${SQ.nome}`;
+  if (!st.editor) { location.hash = '#/'; return; }
+  app.innerHTML = '<p class="tenue" style="padding:24px">Carico le copie…</p>';
+  let copie = [];
+  try { copie = (await (await fetch('api/backup', { cache: 'no-store' })).json()).copie || []; } catch { /* nessuna */ }
+  let tipo = 'schemi';
+  const fmt = q => new Date(q).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const disegna = () => {
+    const vis = copie.filter(c => c.tipo === tipo);
+    app.innerHTML = `<section class="cronologia">
+      <a class="btn ghost piccolo" href="#/">${ICO.indietroLista}Schemi</a>
+      <h1>Cronologia</h1>
+      <p class="tenue">Ogni modifica viene copiata da sola, al massimo una volta ogni 5 minuti. Se qualcosa è andato storto, apri una copia e ripristinala: la versione attuale non si perde, finisce anche lei nella cronologia.</p>
+      <div class="filtri"><button class="chip${tipo === 'schemi' ? ' on' : ''}" data-tipo="schemi">Schemi <span>${copie.filter(c => c.tipo === 'schemi').length}</span></button><button class="chip${tipo === 'lavagne' ? ' on' : ''}" data-tipo="lavagne">Lavagne <span>${copie.filter(c => c.tipo === 'lavagne').length}</span></button></div>
+      ${vis.length ? `<ol class="copie">${vis.map(c => `<li class="copia" data-nome="${esc(c.nome)}">
+        <div class="copia-testa"><div><strong>${esc(fmt(c.quando))}</strong><span class="tenue">${c.n} ${tipo === 'schemi' ? (c.n === 1 ? 'schema' : 'schemi') : (c.n === 1 ? 'lavagna' : 'lavagne')}${c.titoli.length ? ': ' + esc(c.titoli.slice(0, 6).join(', ')) + (c.titoli.length > 6 ? '…' : '') : ''}</span></div>
+        <div class="copia-azioni"><button class="btn piccolo" data-a="guarda">Anteprima</button><button class="btn piccolo" data-a="ripristina">Ripristina</button></div></div>
+        <div class="copia-anteprima" hidden></div></li>`).join('')}</ol>`
+        : `<div class="vuoto-piccolo"><p class="tenue">Ancora nessuna copia: arriveranno con le prossime modifiche.</p></div>`}
+    </section>`;
+  };
+  disegna();
+  const clic = async e => {
+    const t = e.target.closest('[data-tipo]'); if (t) { tipo = t.dataset.tipo; disegna(); return; }
+    const b = e.target.closest('[data-a]'), li = e.target.closest('.copia'); if (!b || !li) return;
+    const nome = li.dataset.nome, c = copie.find(x => x.nome === nome);
+    if (b.dataset.a === 'guarda') {
+      const box = $('.copia-anteprima', li);
+      if (!box.hidden) { box.hidden = true; b.textContent = 'Anteprima'; return; }
+      const d = await (await fetch('api/backup/' + encodeURIComponent(nome), { cache: 'no-store' })).json();
+      box.innerHTML = c.tipo === 'schemi'
+        ? `<div class="griglia mini-griglia">${(d.schemi || []).map(normalizza).map(s => `<div class="scheda">${anteprimaSVG(s)}<div class="scheda-testo"><strong>${esc(s.titolo)}</strong><span>${s.fasi.length} ${s.fasi.length === 1 ? 'fase' : 'fasi'}</span></div></div>`).join('') || '<p class="tenue">Nessuno schema in questa copia.</p>'}</div>`
+        : `<ul class="elenco-semplice">${(d.lavagne || []).map(l => `<li>${esc(l.titolo)} · ${(l.tratti || []).length} disegni, ${(l.pezzi || []).length} pezzi</li>`).join('') || '<li class="tenue">Nessuna lavagna.</li>'}</ul>`;
+      box.hidden = false; b.textContent = 'Chiudi';
+    } else if (b.dataset.a === 'ripristina') {
+      if (!confirm(`Ripristinare ${c.tipo === 'schemi' ? 'gli schemi e la rosa' : 'le lavagne'} com'erano ${fmt(c.quando)}? La versione attuale resta nella cronologia.`)) return;
+      b.disabled = true;
+      try {
+        const r = await apiPost('api/ripristina', { nome });
+        if (c.tipo === 'schemi') { st.schemi = (r.dati.schemi || []).map(normalizza); st.rosa = normalizzaRosa(r.dati.rosa); }
+        else { lavMemo = null; scriviLavLocali(r.dati.lavagne || []); }
+        toast('Ripristinato. Ricorda di pubblicare se vuoi mandarlo ai giocatori');
+        location.hash = c.tipo === 'schemi' ? '#/' : '#/lavagna';
+      } catch (err) { toast('Ripristino non riuscito: ' + err.message, 'errore'); b.disabled = false; }
+    }
+  };
+  app.addEventListener('click', clic);
+  pulisci = () => app.removeEventListener('click', clic);
+}
+
 function route() {
   if (ignoraHash) { ignoraHash = false; return; }
   pulisci?.(); pulisci = null; hashPrec = location.hash; // uscendo, l'editor e la rosa salvano da soli
@@ -1423,6 +1511,7 @@ function route() {
   else if (v === 'copia' && dec) vistaEditor(dec, true);
   else if (v === 'rosa') vistaRosa();
   else if (v === 'lavagna') vistaLavagna(dec);
+  else if (v === 'cronologia') vistaCronologia();
   else vistaLista();
 }
 
