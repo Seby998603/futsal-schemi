@@ -604,10 +604,10 @@ dialog.finestra.finestra-img { width: min(720px, calc(100vw - 24px)); }
 
 /* schermata d'avvio con lo stemma */
 #avvio { position: fixed; inset: 0; z-index: 200; display: grid; place-content: center; justify-items: center; gap: 18px; color: #fff;
-  background: radial-gradient(120% 90% at 0% 50%, #1146c9 0%, #0b2a8a 30%, transparent 60%), radial-gradient(120% 90% at 100% 50%, #e3261a 0%, #8e1410 32%, transparent 62%), #071440;
+  background: #071440; border-bottom: 8px solid transparent; border-image: repeating-linear-gradient(90deg, #12398f 0 40px, #d62718 40px 80px) 8;
   transition: opacity .35s ease, visibility .35s; }
-#avvio img { width: min(52vw, 260px); height: auto; filter: drop-shadow(0 12px 30px rgba(0, 0, 0, .5)); animation: stemma-entra .6s cubic-bezier(.2, .8, .2, 1.1) both; }
-#avvio strong { font: 700 clamp(22px, 6vw, 34px)/1 var(--f-titolo); text-transform: uppercase; letter-spacing: .06em; text-shadow: 0 2px 10px rgba(0, 0, 0, .5); animation: testo-entra .5s .15s ease-out both; }
+#avvio img { width: min(52vw, 260px); height: auto; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .35)); animation: stemma-entra .6s cubic-bezier(.2, .8, .2, 1.1) both; }
+#avvio strong { font: 700 clamp(22px, 6vw, 34px)/1 var(--f-titolo); text-transform: uppercase; letter-spacing: .06em; animation: testo-entra .5s .15s ease-out both; }
 #avvio.via { opacity: 0; visibility: hidden; }
 @keyframes stemma-entra { from { transform: scale(.82); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes testo-entra { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -668,7 +668,7 @@ i.cat-inattive { background: var(--giallo); color: var(--navy); }
 .gesso .mini { background: #16302a; }
 
 /* proiezione: più contrasto e tratti più spessi per il proiettore o la TV */
-body.proiezione .dettaglio { background: radial-gradient(80% 60% at 0% 0%, rgba(18, 57, 143, .55), transparent 70%), radial-gradient(60% 50% at 100% 100%, rgba(214, 39, 24, .3), transparent 70%), #071440; }
+body.proiezione .dettaglio { background: #071440; }
 body.proiezione .terreno .linee { stroke-width: .16; }
 body.proiezione .campo .freccia .tratto { stroke-width: .36; }
 body.proiezione .campo .freccia.passaggio .fodero { stroke-width: .62; }
