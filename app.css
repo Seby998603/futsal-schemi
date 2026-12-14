@@ -907,3 +907,6 @@ button.link { background: none; border: 0; padding: 0; color: inherit; text-deco
 .dist-quintetti-ed legend { display: flex; gap: 6px; align-items: center; width: 100%; }
 .dist-quintetti-ed legend select { font: 600 14px var(--f-testo); border: 1px solid var(--bordo); border-radius: 7px; background: var(--pannello); color: var(--testo); min-height: 32px; padding: 0 6px; }
 .dist-q strong small { font: 600 13px var(--f-testo); color: var(--tenue); text-transform: none; margin-left: 4px; }
+
+/* Elimina nella pagina dello schema: sul telefono solo il cestino, così Modifica resta sulla stessa riga */
+@media (max-width: 759px) { .elimina-schema span { display: none; } .elimina-schema { padding-inline: 10px; } }

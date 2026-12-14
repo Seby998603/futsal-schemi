@@ -92,6 +92,7 @@ const ICO = {
   video: '<svg viewBox="0 0 24 24"><path d="M4 6h11a2 2 0 0 1 2 2v1.5l4-2.5v10l-4-2.5V16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/></svg>',
   chiudi: '<svg viewBox="0 0 24 24"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z"/></svg>',
   altro: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
+  cestino: '<svg viewBox="0 0 24 24"><path d="M9 3h6l1 2h4v2H4V5h4zM6 9h12l-1 12H7zm3 2v8h2v-8zm4 0v8h2v-8z"/></svg>',
   condividi: '<svg viewBox="0 0 24 24"><path d="M12 3 7.5 7.5 8.9 8.9 11 6.8V15h2V6.8l2.1 2.1 1.4-1.4zM5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6h-2v6H7v-6z"/></svg>',
   indietroLista: '<svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>',
 };
@@ -258,7 +259,18 @@ function nomiDi(s) {
   for (const p of s.pedine) if (p.tipo === 'noi') { const n = s.nomi?.[p.id] || q[p.id]; if (n) out[p.id] = n; }
   return out;
 }
-async function salvaDati(schemi, rosa = st.rosa, keepalive = false, partite = st.partite) {
+// i salvataggi vanno in fila: ognuno parte con la versione lasciata dal precedente,
+// così due salvataggi ravvicinati (es. uscita dall'editor ed eliminazione) non si sovrappongono
+let codaSalva = Promise.resolve();
+const salvataggiFiniti = () => codaSalva;
+function salvaDati(schemi, rosa = st.rosa, keepalive = false, partite = st.partite) {
+  // alla chiusura della pagina non si aspetta: la richiesta deve partire subito
+  if (keepalive) return salvaDatiOra(schemi, rosa, true, partite);
+  const p = codaSalva.then(() => salvaDatiOra(schemi, rosa, false, partite));
+  codaSalva = p.catch(() => {});
+  return p;
+}
+async function salvaDatiOra(schemi, rosa, keepalive, partite) {
   if (st.web) { st.schemi = schemi; st.rosa = rosa; st.partite = partite; scriviLavoro(); return; }
   const r = await apiPost('api/salva', { versione: 1, squadra: SQ.nome, rosa, schemi, partite, _base: st.versione || undefined }, keepalive);
   st.schemi = schemi; st.rosa = rosa; st.partite = partite;
@@ -1376,7 +1388,7 @@ function vistaSchema(id, faseIniz = 1) {
           <button role="menuitem" data-m="link">Link allo schema</button>
           <button role="menuitem" data-m="stampa">Stampa o PDF</button>
         </span></span>
-      ${st.editor ? `<a class="btn ghost solo-normale solo-largo" href="#/copia/${encodeURIComponent(s.id)}">Duplica</a><a class="btn primario solo-normale" href="#/m/${encodeURIComponent(s.id)}">Modifica</a>` : ''}</div>
+      ${st.editor ? `<a class="btn ghost solo-normale solo-largo" href="#/copia/${encodeURIComponent(s.id)}">Duplica</a><button class="btn ghost pericolo solo-normale elimina-schema" data-a="elimina-schema" title="Elimina questo schema" aria-label="Elimina questo schema">${ICO.cestino}<span>Elimina</span></button><a class="btn primario solo-normale" href="#/m/${encodeURIComponent(s.id)}">Modifica</a>` : ''}</div>
     <div class="palco${n > 1 ? ' con-fasi' : ''}">
       <header class="palco-testa"><div><h1>${esc(s.titolo)}</h1><span class="categoria">${esc(nomeCat(s.categoria))} · ${MODULI[s.modulo].nome} · ${s.campo === 'meta' ? 'metà campo' : 'campo intero'}</span></div>
         <button class="btn solo-proiezione" data-a="esci-proiezione">${ICO.chiudi}Esci</button>
@@ -1424,6 +1436,15 @@ function vistaSchema(id, faseIniz = 1) {
     await segnaStudiato(s); aggStudiato(); studia();
   });
   $('[data-a=video-fase]', app).addEventListener('click', () => { const i = player.fase; if (s.fasi[i].video) apriVideo(s.fasi[i].video, `${s.titolo} · fase ${i + 1}`); });
+  $('[data-a=elimina-schema]', app)?.addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    const nota = st.web ? 'Sparisce anche per i giocatori dopo «Pubblica sul sito».' : 'Se cambi idea lo ritrovi in Cronologia.';
+    if (!confirm(`Eliminare lo schema «${s.titolo}»?\n${nota}`)) return;
+    btn.disabled = true;
+    // prima si lasciano finire eventuali salvataggi in corso (es. appena usciti dall'editor)
+    try { await salvataggiFiniti(); await salvaDati(st.schemi.filter(x => x.id !== s.id)); togliBozza(s.id); toast(st.web ? 'Schema eliminato. Ricorda di pubblicare.' : 'Schema eliminato'); location.hash = '#/'; }
+    catch (err) { btn.disabled = false; toast('Eliminazione non riuscita: ' + err.message, 'errore'); }
+  });
   $('[data-a=immagine]', app).addEventListener('click', () => {
     const nm = st.nomiOn ? nomi : null;
     mostraImmagine(componiImmagine({
