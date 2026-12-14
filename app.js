@@ -1341,7 +1341,7 @@ function trattiMarkup(tratti, vert = false) {
     return '';
   }).join('');
 }
-function pezziMarkup(pezzi, vert = false) {
+function pezziMarkup(pezzi, vert = false, nomi = null) {
   const ordine = { cono: 0, avv: 1, noi: 2, por: 2, palla: 3 };
   return pezzi.map((p, i) => [p, i]).sort((a, b) => ordine[a[0].tipo] - ordine[b[0].tipo]).map(([p, i]) => {
     const tr = `translate(${p.p[0]} ${p.p[1]})`;
@@ -1349,8 +1349,26 @@ function pezziMarkup(pezzi, vert = false) {
     if (p.tipo === 'cono') return `<g class="lav-cono lav-pezzo" data-p="${i}" transform="${tr}${vert ? ' rotate(90)' : ''}"><path d="M0 -.62L.55 .45H-.55Z"/><rect x="-.7" y=".38" width="1.4" height=".2" rx=".08"/></g>`;
     const cls = p.tipo === 'avv' ? 'avv' : p.tipo === 'por' ? 'noi portiere' : 'noi';
     const anello = p.tipo === 'por' ? `<circle class="anello" r="${R_PED + 0.13}"/>` : '';
-    return `<g class="pedina ${cls} lav-pezzo" data-p="${i}" transform="${tr}">${anello}<circle class="corpo" r="${R_PED}"/><text class="lbl${String(p.lbl).length > 1 ? ' due' : ''}"${vert ? ' transform="rotate(90)"' : ''}>${esc(p.lbl)}</text></g>`;
+    return `<g class="pedina ${cls} lav-pezzo" data-p="${i}" transform="${tr}">${anello}<circle class="corpo" r="${R_PED}"/><text class="lbl${String(p.lbl).length > 1 ? ' due' : ''}"${vert ? ' transform="rotate(90)"' : ''}>${esc(p.lbl)}</text>${p.tipo !== 'avv' && nomi?.[p.lbl] ? `<text class="nome" transform="${vert ? 'rotate(90) ' : ''}translate(0 ${R_PED + 0.62})">${esc(nomi[p.lbl])}</text>` : ''}</g>`;
   }).join('');
+}
+
+// lavagna → schema: pedine dei ruoli, primi 5 avversari, palla, frecce (gialla = passaggio, altre = movimento) e scritte
+function lavagnaInSchema(L) {
+  const pedine = [], pos = {}; let persi = 0, nAvv = 0;
+  for (const p of L.pezzi) {
+    const id = p.tipo === 'palla' ? 'palla' : p.tipo === 'avv' ? (nAvv < 5 ? AVV[nAvv++] : null) : RUOLI.some(r => r[0] === p.lbl) ? p.lbl : null;
+    if (!id || pos[id]) { persi++; continue; }
+    pedine.push({ id, tipo: id === 'palla' ? 'palla' : AVV.includes(id) ? 'avv' : 'noi' }); pos[id] = [r1(p.p[0]), r1(p.p[1])];
+  }
+  const frecce = [], segni = [];
+  for (const t of L.tratti) {
+    if (t.tipo === 'freccia') frecce.push({ tipo: !t.tratteggio && t.c === '#f7c948' ? 'passaggio' : 'movimento', da: t.da.map(r1), a: t.a.map(r1) });
+    else if (t.tipo === 'testo') segni.push({ tipo: 'testo', p: t.p.map(r1), t: String(t.t).slice(0, 24) });
+    else persi++;
+  }
+  const s = normalizza({ id: uid(), titolo: L.titolo, categoria: 'sistemi', campo: L.campo, descrizione: '', pedine: ordinaPedine(pedine), aggiornato: new Date().toISOString(), fasi: [{ nota: '', pos, frecce, segni }] });
+  return { s, persi };
 }
 
 async function vistaLavagna(id) {
@@ -1396,6 +1414,8 @@ async function vistaLavagna(id) {
         <button class="strum" data-a="posizioni" title="Rimette le 10 pedine e la palla al loro posto">Pedine a posto</button>
         <button class="strum" data-a="schermo" title="Lavagna a tutto schermo">${ICO.proietta}<span>Schermo intero</span></button>
         <button class="strum" data-a="immagine" title="Salva o manda la lavagna come immagine (WhatsApp)">Immagine</button>
+        ${Object.keys(st.rosa.quintetto).length ? `<button class="strum" data-a="nomi" title="Nomi del quintetto della Rosa sotto le pedine P, U, AS, AD, PV">Nomi</button>` : ''}
+        ${st.editor ? `<button class="strum" data-a="a-schema" title="Crea uno schema nuovo partendo da questa lavagna">Crea schema</button>` : ''}
       </div>
     </div></div>
     <div class="lav-host"><svg class="campo lav-campo" aria-label="Lavagna tattica"></svg></div>
@@ -1410,7 +1430,7 @@ async function vistaLavagna(id) {
     svg.setAttribute('viewBox', vert ? `${y} ${-(x + w)} ${h} ${w}` : `${x} ${y} ${w} ${h}`);
     svg.classList.toggle('vert', vert);
     svg.dataset.strumento = strumento;
-    svg.innerHTML = `<g class="g-ruota"${vert ? ' transform="rotate(-90)"' : ''}>${TERRENO}<g class="g-tratti">${trattiMarkup(L.tratti, vert)}</g><g class="g-pezzi">${pezziMarkup(L.pezzi, vert)}</g><g class="g-temp"></g></g>`;
+    svg.innerHTML = `<g class="g-ruota"${vert ? ' transform="rotate(-90)"' : ''}>${TERRENO}<g class="g-tratti">${trattiMarkup(L.tratti, vert)}</g><g class="g-pezzi">${pezziMarkup(L.pezzi, vert, st.nomiOn ? st.rosa.quintetto : null)}</g><g class="g-temp"></g></g>`;
     $('[data-a=campo]', sez).textContent = L.campo === 'intero' ? 'Metà campo' : 'Campo intero';
   };
   const aggiornaBarra = () => {
@@ -1418,6 +1438,7 @@ async function vistaLavagna(id) {
     $$('[data-colore]', sez).forEach(b => b.classList.toggle('on', b.dataset.colore === colore));
     $('.lav-spess', sez).textContent = spessore < 0.2 ? 'sottile' : spessore < 0.3 ? 'medio' : 'spesso';
     $('[data-a=tratteggio]', sez).classList.toggle('on', tratteggio);
+    $('[data-a=nomi]', sez)?.classList.toggle('on', st.nomiOn);
     $('[data-a=annulla]', sez).disabled = !passato.length; $('[data-a=ripeti]', sez).disabled = !futuro.length;
     svg.dataset.strumento = strumento;
   };
@@ -1509,6 +1530,13 @@ async function vistaLavagna(id) {
     else if (a === 'campo') cambia(() => { L.campo = L.campo === 'intero' ? 'meta' : 'intero'; L.pezzi = L.pezzi.map(p => ({ ...p, p: dentro(p.p) })); });
     else if (a === 'pulisci') { if (L.tratti.length && confirm('Cancellare tutti i disegni di questa lavagna? Le pedine restano. Puoi sempre annullare.')) cambia(() => { L.tratti = []; }); }
     else if (a === 'posizioni') cambia(() => { L.pezzi = pezziIniziali(L.campo); });
+    else if (a === 'nomi') { st.nomiOn = !st.nomiOn; try { localStorage.setItem(NOMI_KEY, st.nomiOn ? '1' : '0'); } catch { /* niente */ } disegna(); aggiornaBarra(); }
+    else if (a === 'a-schema') {
+      const { s: nuovo, persi } = lavagnaInSchema(L);
+      if (persi && !confirm(`Nello schema passano pedine, palla, frecce e scritte. ${persi} non ${persi === 1 ? 'passa' : 'passano'} (disegni a mano, coni o pedine in più). Creare lo schema?`)) return;
+      try { await salvaDati([...st.schemi, nuovo]); toast('Schema creato dalla lavagna: ora puoi aggiungere le fasi'); location.hash = '#/m/' + encodeURIComponent(nuovo.id); }
+      catch (err) { toast('Schema non creato: ' + err.message, 'errore'); }
+    }
     else if (a === 'immagine') {
       const copia = svg.cloneNode(true); $('.g-temp', copia)?.remove();
       mostraImmagine(componiImmagine({ titolo: L.titolo, sotto: 'Lavagna tattica', larghezza: vert ? 1080 : 1600, quadri: [{ svg: copia.outerHTML, n: 0, nota: '' }] }), nomeFile(L.titolo));
