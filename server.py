@@ -26,6 +26,8 @@ ROOT = Path(__file__).resolve().parent
 DATI = Path(os.environ.get("FUTSAL_DATI", ROOT / "schemi.json"))
 BACKUP = DATI.parent / "backup"
 LAVAGNE = DATI.parent / "lavagne.json"   # lavagne tattiche: restano sul Mac, mai pubblicate
+AVVERSARI = DATI.parent / "avversari.json"  # schede sugli avversari: restano sul Mac, mai pubblicate
+PRIVATI = {"lavagne": LAVAGNE, "avversari": AVVERSARI}
 ACCESSO = Path(os.environ.get("FUTSAL_ACCESSO", Path.home() / "Library/Application Support/Futsal Schemi/accesso.json"))
 COOKIE = "fgs_allenatore"
 TENTATIVI_MAX = 5          # codici sbagliati di fila prima del blocco
@@ -69,7 +71,7 @@ def fai_backup(file, prefisso, forza=False):
         vecchio.unlink()
 
 
-NOME_BACKUP = re.compile(r"^(schemi|lavagne)-\d{8}-\d{6}\.json$")
+NOME_BACKUP = re.compile(r"^(schemi|lavagne|avversari)-\d{8}-\d{6}\.json$")
 
 
 def pubblicato():
@@ -169,10 +171,12 @@ class Gestore(SimpleHTTPRequestHandler):
             if not NOME_BACKUP.match(nome) or not (BACKUP / nome).is_file():
                 return self.risposta(404, {"errore": "copia non trovata"})
             return self.risposta(200, json.loads((BACKUP / nome).read_text("utf-8")))
-        if percorso == "/lavagne.json":
+        if percorso in ("/lavagne.json", "/avversari.json"):
             if not self.sbloccato():
                 return self.risposta(403, {"errore": "serve il codice allenatore"})
-            return self.risposta(200, json.loads(LAVAGNE.read_text("utf-8")) if LAVAGNE.is_file() else {"lavagne": []})
+            chiave = percorso[1:-5]
+            f = PRIVATI[chiave]
+            return self.risposta(200, json.loads(f.read_text("utf-8")) if f.is_file() else {chiave: []})
         nome = STATICI.get(percorso)
         if not nome and percorso.startswith("/fonts/") and percorso.endswith(".woff2") and "/" not in percorso[7:] and ".." not in percorso:
             nome = percorso[1:]
@@ -202,7 +206,9 @@ class Gestore(SimpleHTTPRequestHandler):
         if percorso == "/api/salva":
             return self.salva()
         if percorso == "/api/lavagne":
-            return self.salva_lavagne()
+            return self.salva_privato("lavagne")
+        if percorso == "/api/avversari":
+            return self.salva_privato("avversari")
         if percorso == "/api/ripristina":
             return self.ripristina()
         if percorso == "/api/pubblica":
@@ -251,20 +257,21 @@ class Gestore(SimpleHTTPRequestHandler):
         os.replace(tmp, DATI)
         return self.risposta(200, {"ok": True})
 
-    def salva_lavagne(self):
+    def salva_privato(self, chiave):
         try:
             n = int(self.headers.get("Content-Length", "0"))
             if n <= 0 or n > MAX_BYTES:
                 raise ValueError("dimensione non valida")
             dati = json.loads(self.rfile.read(n).decode("utf-8"))
-            if not isinstance(dati, dict) or not isinstance(dati.get("lavagne"), list):
+            if not isinstance(dati, dict) or not isinstance(dati.get(chiave), list):
                 raise ValueError("formato non valido")
         except (ValueError, UnicodeDecodeError) as e:
             return self.risposta(400, {"errore": f"dati non validi: {e}"})
-        fai_backup(LAVAGNE, "lavagne")
-        tmp = LAVAGNE.with_suffix(".tmp")
+        f = PRIVATI[chiave]
+        fai_backup(f, chiave)
+        tmp = f.with_suffix(".tmp")
         tmp.write_text(json.dumps(dati, ensure_ascii=False), "utf-8")
-        os.replace(tmp, LAVAGNE)
+        os.replace(tmp, f)
         return self.risposta(200, {"ok": True})
 
     def da_pubblicare(self):
@@ -280,8 +287,8 @@ class Gestore(SimpleHTTPRequestHandler):
             tipo, data, ora = f.stem.split("-")
             try:
                 d = json.loads(f.read_text("utf-8"))
-                elenco = d.get("schemi" if tipo == "schemi" else "lavagne", [])
-                titoli = [str(x.get("titolo", "")) for x in elenco][:40]
+                elenco = d.get(tipo, [])
+                titoli = [str(x.get("titolo") or x.get("nome") or "") for x in elenco][:40]
             except (OSError, ValueError):
                 titoli = []
             voci.append({"nome": f.name, "tipo": tipo, "quando": f"{data[:4]}-{data[4:6]}-{data[6:]}T{ora[:2]}:{ora[2:4]}:{ora[4:]}", "titoli": titoli, "n": len(titoli)})
@@ -296,7 +303,8 @@ class Gestore(SimpleHTTPRequestHandler):
         if not NOME_BACKUP.match(nome) or not (BACKUP / nome).is_file():
             return self.risposta(404, {"errore": "copia non trovata"})
         dati = json.loads((BACKUP / nome).read_text("utf-8"))
-        destinazione, prefisso = (DATI, "schemi") if nome.startswith("schemi-") else (LAVAGNE, "lavagne")
+        prefisso = nome.split("-")[0]
+        destinazione = DATI if prefisso == "schemi" else PRIVATI[prefisso]
         if prefisso == "schemi":
             valida(dati)
         fai_backup(destinazione, prefisso, forza=True)  # la versione attuale resta recuperabile

@@ -570,6 +570,7 @@ function vistaLista() {
       ${st.editor ? `<div class="azioni">
         <a class="btn" href="#/lavagna">Lavagna tattica</a>
         <a class="btn ghost" href="#/rosa">Rosa</a>
+        <a class="btn ghost" href="#/avversari">Avversari</a>
         <a class="btn ghost" href="#/cronologia">Cronologia</a>
         ${['localhost', '127.0.0.1'].includes(location.hostname) ? '<button class="btn ghost" data-a="telefono">Telefono</button>' : ''}
         ${st.schemi.length > 1 ? `<button class="btn ghost${st.riordina ? ' on' : ''}" data-a="riordina" aria-pressed="${st.riordina}">${st.riordina ? 'Fine riordino' : 'Riordina'}</button>` : ''}
@@ -1575,6 +1576,86 @@ async function vistaLavagna(id) {
   if (appena) { sporca = true; salvaOra(); }
 }
 
+// ───────────────────────── vista: avversari ─────────────────────────
+// schede sugli avversari: note di scouting e schemi da usare contro di loro. Restano sul Mac (avversari.json), mai sul sito.
+let avvMemo = null;
+const CAMPI_AVV = [
+  ['gioco', 'Come giocano', 'Sistema, uscita palla, pressing, ritmo…'],
+  ['forza', 'Punti di forza', 'Cosa fanno bene, da dove arrivano i loro gol…'],
+  ['deboli', 'Punti deboli', 'Dove possiamo colpirli…'],
+  ['chiave', 'Giocatori chiave', 'Numero, ruolo, piede, caratteristiche…'],
+  ['inattive', 'Palle inattive', 'Come battono e come difendono angoli e punizioni…'],
+  ['piano', 'Il nostro piano', 'Cosa vogliamo fare noi in questa partita…'],
+];
+const nuovoAvversario = () => ({ id: uid(), nome: 'Nuovo avversario', partita: '', aggiornato: new Date().toISOString(), note: {}, schemi: [] });
+async function vistaAvversari(id) {
+  document.title = `Avversari · ${SQ.nome}`;
+  if (!st.editor) { location.hash = '#/'; return; }
+  if (!avvMemo) {
+    app.innerHTML = '<p class="tenue" style="padding:24px">Carico le schede…</p>';
+    try { const r = await fetch('avversari.json?t=' + Date.now(), { cache: 'no-store' }); avvMemo = r.ok ? ((await r.json()).avversari || []) : []; }
+    catch { toast('Schede avversari non raggiungibili', 'errore'); avvMemo = []; }
+  }
+  const lista = avvMemo;
+  const V = lista.find(v => v.id === id) || null;
+  let timer = null, sporca = false, attivo = true;
+  const stato = () => $('.avv-stato', app);
+  async function salvaOra() {
+    clearTimeout(timer); if (!sporca) return; sporca = false;
+    try { await apiPost('api/avversari', { versione: 1, avversari: lista }); if (attivo && !sporca && stato()) { stato().textContent = 'Salvato'; stato().className = 'stato-salv avv-stato'; } }
+    catch (err) { sporca = true; if (attivo && stato()) { stato().textContent = 'Non salvato: ' + err.message; stato().className = 'stato-salv avv-stato errore'; timer = setTimeout(salvaOra, 5000); } }
+  }
+  const salvaPresto = () => {
+    sporca = true; if (V) V.aggiornato = new Date().toISOString();
+    if (stato()) { stato().textContent = 'Salvataggio…'; stato().className = 'stato-salv avv-stato sporco'; }
+    clearTimeout(timer); timer = setTimeout(salvaOra, 900);
+  };
+  const ordinati = [...lista].sort((a, b) => (a.partita || '9999').localeCompare(b.partita || '9999') || a.nome.localeCompare(b.nome));
+  const fmtData = d => d ? new Date(d + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+  app.innerHTML = `<section class="avversari${V ? ' con-scheda' : ''}">
+    <aside class="avv-elenco">
+      <a class="btn ghost piccolo" href="#/">${ICO.indietroLista}Schemi</a>
+      <h1>Avversari</h1>
+      <button class="btn primario" data-a="nuovo-avv">+ Nuovo avversario</button>
+      ${ordinati.length ? `<nav class="avv-voci">${ordinati.map(v => `<a class="avv-voce${V && v.id === V.id ? ' att' : ''}" href="#/avversari/${encodeURIComponent(v.id)}"><strong>${esc(v.nome)}</strong><span class="tenue">${v.partita ? fmtData(v.partita) + ' · ' : ''}${v.schemi.length} ${v.schemi.length === 1 ? 'schema' : 'schemi'}</span></a>`).join('')}</nav>`
+        : '<p class="tenue">Nessuna scheda ancora. Crea la prima per la prossima partita.</p>'}
+      <p class="tenue piccolo">Le schede restano sul Mac: non vanno mai sul sito della squadra.</p>
+    </aside>
+    ${V ? `<div class="avv-scheda">
+      <div class="avv-testa"><a class="btn ghost piccolo solo-stretto" href="#/avversari">${ICO.indietroLista}Elenco</a><span class="stato-salv avv-stato" aria-live="polite"></span><button class="btn ghost piccolo pericolo" data-a="elimina-avv">Elimina</button></div>
+      <label class="campo-form">Squadra<input name="nome" value="${esc(V.nome)}" maxlength="60"></label>
+      <label class="campo-form">Partita<input name="partita" type="date" value="${esc(V.partita)}"></label>
+      ${CAMPI_AVV.map(([k, n, ph]) => `<label class="campo-form">${n}<textarea name="${k}" rows="3" placeholder="${esc(ph)}">${esc(V.note[k] || '')}</textarea></label>`).join('')}
+      <div class="campo-form avv-schemi">Schemi da usare contro di loro
+        ${st.schemi.length ? `<div class="avv-scelte">${st.schemi.map(s => `<label class="avv-scelta${V.schemi.includes(s.id) ? ' on' : ''}"><input type="checkbox" value="${esc(s.id)}"${V.schemi.includes(s.id) ? ' checked' : ''}>${anteprimaSVG(s)}<span>${esc(s.titolo)}</span></label>`).join('')}</div>` : '<p class="tenue">Ancora nessuno schema.</p>'}
+      </div>
+      ${V.schemi.length ? `<div class="avv-apri"><span class="tenue">Apri:</span> ${V.schemi.map(i => st.schemi.find(s => s.id === i)).filter(Boolean).map(s => `<a href="#/s/${encodeURIComponent(s.id)}">${esc(s.titolo)}</a>`).join(' · ')}</div>` : ''}
+    </div>` : `<div class="avv-scheda avv-vuota solo-largo"><p class="tenue">Scegli un avversario dall'elenco o creane uno nuovo.</p></div>`}
+  </section>`;
+  const clic = e => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'nuovo-avv') { const v = nuovoAvversario(); lista.push(v); sporca = true; salvaOra(); location.hash = '#/avversari/' + encodeURIComponent(v.id); }
+    else if (b.dataset.a === 'elimina-avv' && V) {
+      if (!confirm(`Eliminare la scheda «${V.nome}»? La trovi comunque nella Cronologia.`)) return;
+      lista.splice(lista.indexOf(V), 1); sporca = true; salvaOra().then(() => { location.hash = '#/avversari'; });
+    }
+  };
+  const input = e => {
+    if (!V) return;
+    const t = e.target;
+    if (t.name === 'nome') V.nome = t.value.trim() || 'Avversario';
+    else if (t.name === 'partita') V.partita = t.value;
+    else if (CAMPI_AVV.some(([k]) => k === t.name)) V.note[t.name] = t.value;
+    else if (t.type === 'checkbox') { V.schemi = $$('.avv-scelte input:checked', app).map(x => x.value); t.closest('.avv-scelta').classList.toggle('on', t.checked); }
+    else return;
+    salvaPresto();
+  };
+  app.addEventListener('click', clic); app.addEventListener('input', input); app.addEventListener('change', input);
+  const allaChiusura = () => { if (sporca) apiPost('api/avversari', { versione: 1, avversari: lista }, true).catch(() => {}); };
+  addEventListener('pagehide', allaChiusura);
+  pulisci = () => { attivo = false; if (sporca) salvaOra(); app.removeEventListener('click', clic); app.removeEventListener('input', input); app.removeEventListener('change', input); removeEventListener('pagehide', allaChiusura); };
+}
+
 // ───────────────────────── vista: cronologia ─────────────────────────
 // le copie automatiche (al massimo una ogni 5 minuti) di schemi e lavagne, con anteprima e ripristino
 async function vistaCronologia() {
@@ -1591,9 +1672,9 @@ async function vistaCronologia() {
       <a class="btn ghost piccolo" href="#/">${ICO.indietroLista}Schemi</a>
       <h1>Cronologia</h1>
       <p class="tenue">Ogni modifica viene copiata da sola, al massimo una volta ogni 5 minuti. Se qualcosa è andato storto, apri una copia e ripristinala: la versione attuale non si perde, finisce anche lei nella cronologia.</p>
-      <div class="filtri"><button class="chip${tipo === 'schemi' ? ' on' : ''}" data-tipo="schemi">Schemi <span>${copie.filter(c => c.tipo === 'schemi').length}</span></button><button class="chip${tipo === 'lavagne' ? ' on' : ''}" data-tipo="lavagne">Lavagne <span>${copie.filter(c => c.tipo === 'lavagne').length}</span></button></div>
+      <div class="filtri"><button class="chip${tipo === 'schemi' ? ' on' : ''}" data-tipo="schemi">Schemi <span>${copie.filter(c => c.tipo === 'schemi').length}</span></button><button class="chip${tipo === 'lavagne' ? ' on' : ''}" data-tipo="lavagne">Lavagne <span>${copie.filter(c => c.tipo === 'lavagne').length}</span></button><button class="chip${tipo === 'avversari' ? ' on' : ''}" data-tipo="avversari">Avversari <span>${copie.filter(c => c.tipo === 'avversari').length}</span></button></div>
       ${vis.length ? `<ol class="copie">${vis.map(c => `<li class="copia" data-nome="${esc(c.nome)}">
-        <div class="copia-testa"><div><strong>${esc(fmt(c.quando))}</strong><span class="tenue">${c.n} ${tipo === 'schemi' ? (c.n === 1 ? 'schema' : 'schemi') : (c.n === 1 ? 'lavagna' : 'lavagne')}${c.titoli.length ? ': ' + esc(c.titoli.slice(0, 6).join(', ')) + (c.titoli.length > 6 ? '…' : '') : ''}</span></div>
+        <div class="copia-testa"><div><strong>${esc(fmt(c.quando))}</strong><span class="tenue">${c.n} ${tipo === 'schemi' ? (c.n === 1 ? 'schema' : 'schemi') : tipo === 'lavagne' ? (c.n === 1 ? 'lavagna' : 'lavagne') : (c.n === 1 ? 'avversario' : 'avversari')}${c.titoli.length ? ': ' + esc(c.titoli.slice(0, 6).join(', ')) + (c.titoli.length > 6 ? '…' : '') : ''}</span></div>
         <div class="copia-azioni"><button class="btn piccolo" data-a="guarda">Anteprima</button><button class="btn piccolo" data-a="ripristina">Ripristina</button></div></div>
         <div class="copia-anteprima" hidden></div></li>`).join('')}</ol>`
         : `<div class="vuoto-piccolo"><p class="tenue">Ancora nessuna copia: arriveranno con le prossime modifiche.</p></div>`}
@@ -1610,17 +1691,19 @@ async function vistaCronologia() {
       const d = await (await fetch('api/backup/' + encodeURIComponent(nome), { cache: 'no-store' })).json();
       box.innerHTML = c.tipo === 'schemi'
         ? `<div class="griglia mini-griglia">${(d.schemi || []).map(normalizza).map(s => `<div class="scheda">${anteprimaSVG(s)}<div class="scheda-testo"><strong>${esc(s.titolo)}</strong><span>${s.fasi.length} ${s.fasi.length === 1 ? 'fase' : 'fasi'}</span></div></div>`).join('') || '<p class="tenue">Nessuno schema in questa copia.</p>'}</div>`
-        : `<ul class="elenco-semplice">${(d.lavagne || []).map(l => `<li>${esc(l.titolo)} · ${(l.tratti || []).length} disegni, ${(l.pezzi || []).length} pezzi</li>`).join('') || '<li class="tenue">Nessuna lavagna.</li>'}</ul>`;
+        : c.tipo === 'lavagne' ? `<ul class="elenco-semplice">${(d.lavagne || []).map(l => `<li>${esc(l.titolo)} · ${(l.tratti || []).length} disegni, ${(l.pezzi || []).length} pezzi</li>`).join('') || '<li class="tenue">Nessuna lavagna.</li>'}</ul>`
+        : `<ul class="elenco-semplice">${(d.avversari || []).map(v => `<li>${esc(v.nome)}${v.partita ? ' · ' + esc(v.partita) : ''}</li>`).join('') || '<li class="tenue">Nessun avversario.</li>'}</ul>`;
       box.hidden = false; b.textContent = 'Chiudi';
     } else if (b.dataset.a === 'ripristina') {
-      if (!confirm(`Ripristinare ${c.tipo === 'schemi' ? 'gli schemi e la rosa' : 'le lavagne'} com'erano ${fmt(c.quando)}? La versione attuale resta nella cronologia.`)) return;
+      if (!confirm(`Ripristinare ${c.tipo === 'schemi' ? 'gli schemi e la rosa' : c.tipo === 'lavagne' ? 'le lavagne' : 'le schede avversari'} com'erano ${fmt(c.quando)}? La versione attuale resta nella cronologia.`)) return;
       b.disabled = true;
       try {
         const r = await apiPost('api/ripristina', { nome });
         if (c.tipo === 'schemi') { st.schemi = (r.dati.schemi || []).map(normalizza); st.rosa = normalizzaRosa(r.dati.rosa); }
-        else { lavMemo = null; scriviLavLocali(r.dati.lavagne || []); }
-        toast('Ripristinato. Ricorda di pubblicare se vuoi mandarlo ai giocatori');
-        location.hash = c.tipo === 'schemi' ? '#/' : '#/lavagna';
+        else if (c.tipo === 'lavagne') { lavMemo = null; scriviLavLocali(r.dati.lavagne || []); }
+        else avvMemo = null;
+        toast(c.tipo === 'schemi' ? 'Ripristinato. Ricorda di pubblicare se vuoi mandarlo ai giocatori' : 'Ripristinato');
+        location.hash = c.tipo === 'schemi' ? '#/' : c.tipo === 'lavagne' ? '#/lavagna' : '#/avversari';
       } catch (err) { toast('Ripristino non riuscito: ' + err.message, 'errore'); b.disabled = false; }
     }
   };
@@ -1643,6 +1726,7 @@ function route() {
   else if (v === 'rosa') vistaRosa();
   else if (v === 'lavagna') vistaLavagna(dec);
   else if (v === 'cronologia') vistaCronologia();
+  else if (v === 'avversari') vistaAvversari(dec);
   else vistaLista();
 }
 
