@@ -846,6 +846,10 @@ button.link { background: none; border: 0; padding: 0; color: inherit; text-deco
     padding: 12px; background: var(--pannello); border: 1px solid var(--bordo); border-radius: var(--raggio); box-shadow: var(--ombra); }
   .scelta-ruolo p { margin: 0 0 8px; font: 700 15px/1 var(--f-titolo); text-transform: uppercase; letter-spacing: .06em; color: var(--tenue); }
   .scelta-ruolo .chips { flex-wrap: nowrap; }
+  .scelta-ruolo .chips:has(.con-nome) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .scelta-ruolo .chip.con-nome { min-height: 52px; }
+  body:not(.proiezione) .controlli .tog.tu { flex-direction: column; justify-content: center; gap: 1px; min-width: 0; max-width: 9.5em; min-height: 44px; padding: 2px 10px; line-height: 1.05; overflow: hidden; text-overflow: ellipsis; }
+  body:not(.proiezione) .controlli .tog.tu small { font: 600 10px/1 var(--f-testo); text-transform: uppercase; letter-spacing: .08em; color: var(--tenue); }
   .scelta-ruolo .chip { flex: 1 1 0; min-width: 0; padding: 0 4px; min-height: 44px; justify-content: center; font: 700 17px/1 var(--f-titolo); letter-spacing: .03em; }
   .scelta-ruolo .chip[data-ruolo=""] { font: 500 15px/1 var(--f-testo); flex-grow: 1.6; }
   /* il ruolo si sceglie dalla barra: nella colonna resta solo «Mostra i nomi» */
@@ -864,3 +868,16 @@ button.link { background: none; border: 0; padding: 0; color: inherit; text-deco
   .gruppo.evidenza .scheda-testo strong { font-size: 24px; }
   .gruppo.evidenza .scheda-testo span { font-size: 14px; }
 }
+
+/* chip dei ruoli con il nome del giocatore sotto la sigla */
+.chip.con-nome { flex-direction: column; justify-content: center; gap: 2px; padding-top: 4px; padding-bottom: 4px; }
+.chip.con-nome b { font: 700 16px/1 var(--f-titolo); letter-spacing: .03em; }
+.chip.con-nome small { font: 500 11.5px/1.1 var(--f-testo); max-width: 9em; overflow: hidden; text-overflow: ellipsis; opacity: .85; }
+.studia .chip b { font-weight: 700; }
+/* moduli: quintetti della Rosa e della distinta */
+.moduli-rosa { margin: 6px 0 10px; max-width: 360px; }
+.modulo-rosa { margin-top: 14px; }
+.quintetto > small { margin: 0 0 2px; }
+.dist-quintetti-ed legend { display: flex; gap: 6px; align-items: center; width: 100%; }
+.dist-quintetti-ed legend select { font: 600 14px var(--f-testo); border: 1px solid var(--bordo); border-radius: 7px; background: var(--pannello); color: var(--testo); min-height: 32px; padding: 0 6px; }
+.dist-q strong small { font: 600 13px var(--f-testo); color: var(--tenue); text-transform: none; margin-left: 4px; }

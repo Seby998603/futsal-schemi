@@ -19,7 +19,17 @@ const ICONE_CAT = {
   difesa: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/>',
 };
 const iconaCat = id => `<svg class="icona-cat" viewBox="0 0 24 24" aria-hidden="true">${ICONE_CAT[id] || ICONE_CAT.sistemi}</svg>`;
-const RUOLI = [['P', 'Portiere'], ['U', 'Ultimo'], ['LS', 'Laterale sinistro'], ['LD', 'Laterale destro'], ['PV', 'Pivot']];
+const RUOLI = [['P', 'Portiere'], ['U', 'Ultimo'], ['LS', 'Laterale sinistro'], ['LD', 'Laterale destro'], ['PV', 'Pivot'],
+  ['US', 'Universale sinistro'], ['UD', 'Universale destro'], ['PS', 'Pivot sinistro'], ['PD', 'Pivot destro']];
+// moduli: ogni schema ne ha uno; quello della Rosa parte già scelto negli schemi nuovi
+const MODULI = {
+  121: { nome: '1-2-1', ruoli: ['P', 'U', 'LS', 'LD', 'PV'], desc: 'un universale, due laterali e un pivot' },
+  31: { nome: '3-1', ruoli: ['P', 'US', 'U', 'UD', 'PV'], desc: 'tre universali dietro e un pivot' },
+  22: { nome: '2-2', ruoli: ['P', 'US', 'UD', 'PS', 'PD'], desc: 'due universali e due pivot' },
+};
+const ID_MODULI = ['121', '31', '22'];
+const modulo = m => MODULI[m] ? String(m) : '121';
+const moduloDa = pedine => pedine.some(p => ['PS', 'PD'].includes(p.id)) ? '22' : pedine.some(p => ['US', 'UD'].includes(p.id)) ? '31' : '121';
 // vecchie sigle (ala sinistra e destra) → laterali: gli schemi salvati prima si aggiornano da soli
 const SIGLA_NUOVA = { AS: 'LS', AD: 'LD' };
 const sigla = id => SIGLA_NUOVA[id] || id;
@@ -48,6 +58,25 @@ const POS0 = {
   intero: { P: [1.4, 10], U: [10, 10], LS: [18, 4], LD: [18, 16], PV: [27, 10], palla: [11.1, 10.7],
     A1: [38.6, 10], A2: [33, 7], A3: [33, 13], A4: [26, 6.5], A5: [26, 13.5] },
 };
+const POS_MOD = {
+  31: { meta: { U: [25, 10], US: [27.5, 4.5], UD: [27.5, 15.5], PV: [36.5, 10] }, intero: { U: [8, 10], US: [13, 4.5], UD: [13, 15.5], PV: [27, 10] } },
+  22: { meta: { US: [26, 6], UD: [26, 14], PS: [34.5, 5.5], PD: [34.5, 14.5], palla: [26.7, 6.7] }, intero: { US: [11, 6], UD: [11, 14], PS: [24, 5.5], PD: [24, 14.5], palla: [11.7, 6.7] } },
+};
+const pos0 = (m, campo, id) => [...(POS_MOD[m]?.[campo]?.[id] || POS0[campo][id] || POS0[campo].U)];
+// cambio di modulo: le pedine non si spostano, cambiano solo le sigle. Prima resta la stessa sigla,
+// poi lo stesso lato (LS → US → PS, LD → UD → PD); chi avanza prende la sigla libera più vicina
+const STESSO_LATO = { LS: ['US', 'PS'], US: ['LS', 'PS'], PS: ['US', 'LS'], LD: ['UD', 'PD'], UD: ['LD', 'PD'], PD: ['UD', 'LD'] };
+function mappaRuoli(vecchi, m, campo) {
+  const nuovi = MODULI[m].ruoli.filter(x => x !== 'P'), mappa = { P: 'P' }, usati = new Set();
+  const assegna = (v, n) => { mappa[v] = n; usati.add(n); };
+  for (const [v] of vecchi) if (nuovi.includes(v)) assegna(v, v);
+  for (const [v] of vecchi) if (!(v in mappa)) { const n = (STESSO_LATO[v] || []).find(x => nuovi.includes(x) && !usati.has(x)); if (n) assegna(v, n); }
+  const coppie = [];
+  for (const [v, q] of vecchi) if (!(v in mappa)) for (const n of nuovi) if (!usati.has(n)) coppie.push([dist(q, pos0(m, campo, n)), v, n]);
+  coppie.sort((a, b) => a[0] - b[0]);
+  for (const [, v, n] of coppie) if (!(v in mappa) && !usati.has(n)) assegna(v, n);
+  return mappa;
+}
 const ICO = {
   play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',
   pausa: '<svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>',
@@ -65,6 +94,8 @@ const ICO = {
   indietroLista: '<svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>',
 };
 const NOMI_RUOLO = Object.fromEntries(RUOLI);
+const nomeRuolo = (id, m) => m === '31' && id === 'U' ? 'Universale centrale' : NOMI_RUOLO[id] || id;
+const ruoliDi = m => MODULI[modulo(m)].ruoli.map(id => [id, nomeRuolo(id, modulo(m))]);
 const ICO_STRUM = {
   sposta: '<svg viewBox="0 0 22 12" aria-hidden="true"><circle cx="11" cy="6" r="5" fill="currentColor"/></svg>',
   movimento: '<svg viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h13" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2" fill="none"/><path d="M14 1.5 21 6l-7 4.5z" fill="currentColor"/></svg>',
@@ -96,7 +127,14 @@ const TERRENO = `<g class="terreno">
 
 // ───────────────────────── stato ─────────────────────────
 const RUOLO_KEY = 'fgs-ruolo';
-const leggiRuolo = () => { try { return sigla(localStorage.getItem(RUOLO_KEY) || ''); } catch { return ''; } };
+const leggiRuolo = () => {
+  try {
+    const v = localStorage.getItem(RUOLO_KEY) || '';
+    if (v.startsWith('{')) { const o = JSON.parse(v); return { nome: String(o.nome || '').slice(0, 30), ruolo: sigla(String(o.ruolo || '')) }; }
+    return { nome: '', ruolo: sigla(v) };
+  } catch { return { nome: '', ruolo: '' }; }
+};
+const scriviRuolo = () => { try { localStorage.setItem(RUOLO_KEY, JSON.stringify(st.ruolo)); } catch { /* memoria non disponibile */ } };
 const NOMI_KEY = 'fgs-nomi';
 const CAMPO_KEY = 'fgs-campo';
 const leggiGesso = () => { try { return localStorage.getItem(CAMPO_KEY) === 'gesso'; } catch { return false; } };
@@ -107,7 +145,7 @@ function impostaGesso(on) {
   $$('[data-p=gesso], [data-a=gesso]').forEach(b => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
 }
 const leggiNomi = () => { try { return localStorage.getItem(NOMI_KEY) !== '0'; } catch { return true; } };
-const st = { schemi: [], partite: [], rosa: { giocatori: [], quintetto: {} }, nomiOn: leggiNomi(), riordina: false, editor: false, ruolo: leggiRuolo(), filtro: 'tutte', cerca: '', velocita: 1, loop: false, strumento: 'sposta', dirty: false };
+const st = { schemi: [], partite: [], rosa: normalizzaRosa({}), nomiOn: leggiNomi(), riordina: false, editor: false, ruolo: leggiRuolo(), filtro: 'tutte', cerca: '', velocita: 1, loop: false, strumento: 'sposta', dirty: false };
 const app = document.getElementById('app');
 let pulisci = null, hashPrec = location.hash, ignoraHash = false;
 
@@ -168,7 +206,7 @@ function normalizza(s) {
     ...(linkVideo(f.video) ? { video: linkVideo(f.video) } : {}),
   }));
   return { id: String(s.id || uid()), titolo: String(s.titolo || 'Senza titolo'), categoria: CATEGORIE.some(c => c.id === s.categoria) ? s.categoria : 'inattive',
-    campo: s.campo === 'intero' ? 'intero' : 'meta', descrizione: String(s.descrizione || ''), pedine: ordinaPedine(pedine), fasi, aggiornato: s.aggiornato || '',
+    modulo: MODULI[s.modulo] ? String(s.modulo) : moduloDa(pedine), campo: s.campo === 'intero' ? 'intero' : 'meta', descrizione: String(s.descrizione || ''), pedine: ordinaPedine(pedine), fasi, aggiornato: s.aggiornato || '',
     nomi: Object.fromEntries(RUOLI.map(([r]) => [r, String(chiaviNuove(s.nomi)[r] || '').trim().slice(0, 30)]).filter(([, n]) => n)), evidenza: s.evidenza === true,
     ...(linkVideo(s.video) ? { video: linkVideo(s.video) } : {}) };
 }
@@ -204,15 +242,16 @@ function apriVideo(url, titolo) {
 
 function normalizzaRosa(r) {
   const giocatori = [...new Set((Array.isArray(r?.giocatori) ? r.giocatori : []).map(g => String(g || '').trim()).filter(Boolean))].slice(0, 60);
-  const quintetto = {};
-  const q = chiaviNuove(r?.quintetto);
-  for (const [ruolo] of RUOLI) { const n = String(q[ruolo] || '').trim(); if (n) quintetto[ruolo] = n.slice(0, 30); }
-  return { giocatori, quintetto };
+  const pulisci = (q, m) => { const o = chiaviNuove(q), out = {}; for (const id of MODULI[m].ruoli) { const n = String(o[id] || '').trim(); if (n) out[id] = n.slice(0, 30); } return out; };
+  const quintetti = Object.fromEntries(ID_MODULI.map(m => [m, pulisci(m === '121' ? (r?.quintetti?.['121'] || r?.quintetto) : r?.quintetti?.[m], m)]));
+  // «quintetto» resta uguale all'1-2-1 per le versioni dell'app rimaste in memoria sui telefoni
+  return { giocatori, modulo: modulo(r?.modulo), quintetti, quintetto: quintetti['121'] };
 }
 // nomi sotto le pedine: quintetto base della Rosa, sostituito dagli interpreti scelti nello schema
 function nomiDi(s) {
   const out = {};
-  for (const p of s.pedine) if (p.tipo === 'noi') { const n = s.nomi?.[p.id] || st.rosa.quintetto[p.id]; if (n) out[p.id] = n; }
+  const q = st.rosa.quintetti?.[modulo(s.modulo)] || {};
+  for (const p of s.pedine) if (p.tipo === 'noi') { const n = s.nomi?.[p.id] || q[p.id]; if (n) out[p.id] = n; }
   return out;
 }
 async function salvaDati(schemi, rosa = st.rosa, keepalive = false, partite = st.partite) {
@@ -235,8 +274,10 @@ function normPartita(p) {
   return { id: String(p?.id || uid()), avversario: testo(p?.avversario, 60) || 'Avversario',
     data: /^\d{4}-\d{2}-\d{2}$/.test(p?.data) ? p.data : '', ora: /^\d{2}:\d{2}$/.test(p?.ora) ? p.ora : '', ritrovo: /^\d{2}:\d{2}$/.test(p?.ritrovo) ? p.ritrovo : '',
     luogo: testo(p?.luogo, 80), convocati: nomi(p?.convocati).slice(0, 25),
-    quintetti: (Array.isArray(p?.quintetti) ? p.quintetti : []).slice(0, 4).map((q, i) => ({ nome: testo(q?.nome, 30) || `Quintetto ${i + 1}`,
-      ruoli: Object.fromEntries(RUOLI.map(([r]) => [r, testo(chiaviNuove(q?.ruoli)[r], 30)]).filter(([, n]) => n)) })),
+    quintetti: (Array.isArray(p?.quintetti) ? p.quintetti : []).slice(0, 4).map((q, i) => {
+      const m = modulo(q?.modulo), rr = chiaviNuove(q?.ruoli);
+      return { nome: testo(q?.nome, 30) || `Quintetto ${i + 1}`, modulo: m, ruoli: Object.fromEntries(MODULI[m].ruoli.map(r => [r, testo(rr[r], 30)]).filter(([, n]) => n)) };
+    }),
     schemi: (Array.isArray(p?.schemi) ? p.schemi : []).map(String), note: testo(p?.note, 1500), aggiornato: p?.aggiornato || '' };
 }
 const fmtGiorno = d => d ? new Date(d + 'T12:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }) : '';
@@ -460,10 +501,10 @@ async function recuperaBozza() {
 }
 
 function nuovoSchema() {
-  const campo = 'meta';
-  const pedine = [...RUOLI.map(([id]) => ({ id, tipo: 'noi' })), { id: 'palla', tipo: 'palla' }];
-  const pos = {}; pedine.forEach(p => { pos[p.id] = [...POS0[campo][p.id]]; });
-  return { id: uid(), titolo: '', categoria: st.filtro !== 'tutte' ? st.filtro : 'inattive', campo, descrizione: '', pedine, fasi: [{ nota: '', pos, frecce: [], segni: [] }] };
+  const campo = 'meta', m = st.rosa.modulo;
+  const pedine = [...MODULI[m].ruoli.map(id => ({ id, tipo: 'noi' })), { id: 'palla', tipo: 'palla' }];
+  const pos = {}; pedine.forEach(p => { pos[p.id] = pos0(m, campo, p.id); });
+  return { id: uid(), titolo: '', categoria: st.filtro !== 'tutte' ? st.filtro : 'inattive', modulo: m, campo, descrizione: '', pedine, fasi: [{ nota: '', pos, frecce: [], segni: [] }] };
 }
 
 // ───────────────────────── disegno SVG ─────────────────────────
@@ -879,7 +920,7 @@ function tastiPlayer(player) {
 const camp = (contenuto, vb = '-1.02 -1.02 2.04 2.04', cls = '') => `<svg class="campo ${cls}" viewBox="${vb}" aria-hidden="true"><rect x="-5" y="-5" width="20" height="20" class="parquet-legenda" fill="url(#pat-parquet)"/>${contenuto}</svg>`;
 function legendaMarkup(s) {
   const ped = (id, tipo) => pedineMarkup({ pedine: [{ id, tipo }] }, { [id]: [0, 0] }, false);
-  const ruoli = RUOLI.filter(([r]) => s.pedine.some(p => p.id === r));
+  const ruoli = RUOLI.filter(([r]) => s.pedine.some(p => p.id === r)).map(([r]) => [r, nomeRuolo(r, s.modulo)]);
   const avv = s.pedine.some(p => p.tipo === 'avv');
   const fr = tipo => camp(frecceMarkup([{ tipo, da: [-1.9, 0], a: [1.9, 0] }]), '-2.4 -0.9 4.8 1.8', 'lungo');
   const tipi = new Set(s.fasi.flatMap(f => f.frecce.map(x => x.tipo)));
@@ -1022,13 +1063,22 @@ function vistaRosa() {
     <div class="rosa-griglia">
       <label class="campo-form">Giocatori (uno per riga)<textarea name="giocatori" rows="14" placeholder="Rossi&#10;Bianchi&#10;Esposito">${esc(r.giocatori.join('\n'))}</textarea></label>
       <div class="campo-form">Quintetto base
-        <div class="quintetto">${RUOLI.map(([ruolo, nome]) => `<label><span class="sigla${ruolo === 'P' ? ' por' : ''}">${ruolo}</span><span class="tenue">${esc(nome)}</span><input name="q-${ruolo}" list="dl-rosa" maxlength="30" value="${esc(r.quintetto[ruolo] || '')}" placeholder="Nessun nome"></label>`).join('')}</div>
+        <div class="segmenti moduli-rosa" role="tablist" aria-label="Modulo">${ID_MODULI.map(m => `<button type="button" role="tab" data-mq="${m}" aria-selected="${m === r.modulo}" class="${m === r.modulo ? 'on' : ''}">${MODULI[m].nome}</button>`).join('')}</div>
+        ${ID_MODULI.map(m => `<div class="quintetto" data-quintetto="${m}"${m === r.modulo ? '' : ' hidden'}><small class="tenue nota-campo">${MODULI[m].nome}: ${MODULI[m].desc}. Vale per gli schemi con questo modulo.</small>
+          ${ruoliDi(m).map(([ruolo, nome]) => `<label><span class="sigla${ruolo === 'P' ? ' por' : ''}">${ruolo}</span><span class="tenue">${esc(nome)}</span><input name="q-${m}-${ruolo}" list="dl-rosa" maxlength="30" value="${esc(r.quintetti[m][ruolo] || '')}" placeholder="Nessun nome"></label>`).join('')}</div>`).join('')}
+        <label class="campo-form modulo-rosa">Modulo per gli schemi nuovi<select name="modulo">${ID_MODULI.map(m => `<option value="${m}"${m === r.modulo ? ' selected' : ''}>${MODULI[m].nome} · ${MODULI[m].desc}</option>`).join('')}</select></label>
       </div>
     </div>
     <datalist id="dl-rosa"></datalist>
   </section>`;
   const stato = $('.stato-salv', app), dl = $('#dl-rosa', app), ta = $('[name=giocatori]', app);
-  const leggi = () => normalizzaRosa({ giocatori: ta.value.split('\n'), quintetto: Object.fromEntries(RUOLI.map(([x]) => [x, $(`[name=q-${x}]`, app).value])) });
+  const leggi = () => normalizzaRosa({ giocatori: ta.value.split('\n'), modulo: $('[name=modulo]', app).value,
+    quintetti: Object.fromEntries(ID_MODULI.map(m => [m, Object.fromEntries(MODULI[m].ruoli.map(x => [x, $(`[name=q-${m}-${x}]`, app).value]))])) });
+  $('.moduli-rosa', app).addEventListener('click', e => {
+    const b = e.target.closest('[data-mq]'); if (!b) return;
+    $$('[data-mq]', app).forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-selected', on); });
+    $$('[data-quintetto]', app).forEach(x => { x.hidden = x.dataset.quintetto !== b.dataset.mq; });
+  });
   const lista = () => { dl.innerHTML = leggi().giocatori.map(g => `<option value="${esc(g)}">`).join(''); };
   lista();
   let sporca = false, timer = null, attivo = true;
@@ -1169,12 +1219,16 @@ const leggiStudiati = () => { try { return JSON.parse(localStorage.getItem(STUDI
 function chiediNome() {
   return new Promise(fine => {
     const nomi = st.rosa.giocatori;
-    const dl = finestra(`<h2>Chi sei?</h2><p class="tenue">Serve una volta sola: l'allenatore vedrà chi ha studiato gli schemi.</p>
+    const dl = finestra(`<h2>Chi sei?</h2><p class="tenue">Serve una volta sola: l'allenatore vedrà chi ha studiato gli schemi, e negli schemi si accende la tua pedina.</p>
       ${nomi.length ? `<div class="scegli-nome">${nomi.map(n => `<button type="button" class="btn" data-nome="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
       <form class="dist-agg"><input name="altro" maxlength="30" placeholder="${nomi.length ? 'Non sei in elenco? Scrivi il tuo nome' : 'Il tuo nome e cognome'}" aria-label="Il tuo nome"><button class="btn primario">Ok</button></form>
       <div class="finestra-azioni"><button type="button" class="btn ghost" data-chiudi>Annulla</button></div>`);
     let scelto = '';
-    const ok = n => { scelto = n.trim().slice(0, 30); if (!scelto) return; try { localStorage.setItem(IO_KEY, scelto); } catch { /* niente */ } dl.close(); };
+    const ok = n => {
+      scelto = n.trim().slice(0, 30); if (!scelto) return;
+      try { localStorage.setItem(IO_KEY, scelto); } catch { /* niente */ }
+      st.ruolo = { ...st.ruolo, nome: scelto }; scriviRuolo(); dl.close();
+    };
     dl.addEventListener('click', e => { const b = e.target.closest('[data-nome]'); if (b) ok(b.dataset.nome); });
     $('form', dl).addEventListener('submit', e => { e.preventDefault(); ok(e.target.altro.value); });
     dl.addEventListener('close', () => fine(scelto));
@@ -1223,7 +1277,7 @@ function vistaSchema(id, faseIniz = 1) {
   if (st.visti) { st.visti[s.id] = s.aggiornato || ''; scriviVisti(); }
   const n = s.fasi.length, due = k => String(k).padStart(2, '0'), nomi = nomiDi(s);
   const chipsRuoli = `<button class="chip" data-ruolo="" aria-pressed="false">Tutti</button>
-        ${RUOLI.filter(([r]) => s.pedine.some(p => p.id === r)).map(([r, nome]) => `<button class="chip" data-ruolo="${r}" title="${esc(nome)}${nomi[r] ? ' – ' + esc(nomi[r]) : ''}" aria-pressed="false">${r}</button>`).join('')}`;
+        ${RUOLI.filter(([r]) => s.pedine.some(p => p.id === r)).map(([r]) => `<button class="chip${nomi[r] ? ' con-nome' : ''}" data-ruolo="${r}" title="${esc(nomeRuolo(r, s.modulo))}${nomi[r] ? ' – ' + esc(nomi[r]) : ''}" aria-pressed="false"><b>${r}</b>${nomi[r] ? `<small>${esc(nomi[r])}</small>` : ''}</button>`).join('')}`;
   app.innerHTML = `<section class="dettaglio">
     <div class="barra"><a class="btn ghost" href="#/">${ICO.indietroLista}Schemi</a><div class="spazio"></div>
       <button class="btn ghost solo-normale solo-largo" data-a="stampa" title="Stampa o salva in PDF tutte le fasi">Stampa</button>
@@ -1237,13 +1291,13 @@ function vistaSchema(id, faseIniz = 1) {
         </span></span>
       ${st.editor ? `<a class="btn ghost solo-normale solo-largo" href="#/copia/${encodeURIComponent(s.id)}">Duplica</a><a class="btn primario solo-normale" href="#/m/${encodeURIComponent(s.id)}">Modifica</a>` : ''}</div>
     <div class="palco${n > 1 ? ' con-fasi' : ''}">
-      <header class="palco-testa"><div><h1>${esc(s.titolo)}</h1><span class="categoria">${esc(nomeCat(s.categoria))} · ${s.campo === 'meta' ? 'metà campo' : 'campo intero'}</span></div>
+      <header class="palco-testa"><div><h1>${esc(s.titolo)}</h1><span class="categoria">${esc(nomeCat(s.categoria))} · ${MODULI[s.modulo].nome} · ${s.campo === 'meta' ? 'metà campo' : 'campo intero'}</span></div>
         <button class="btn solo-proiezione" data-a="esci-proiezione">${ICO.chiudi}Esci</button>
         <div class="tabellone" aria-hidden="true"><small>Fase</small><span class="tb-n">01</span><span class="sep-t">/</span><span>${due(n)}</span></div></header>
       <div class="campo-host"></div>
       <div class="fase-info" aria-live="polite"><span class="fase-n"></span><p class="fase-nota"></p><button class="btn piccolo video-fase" data-a="video-fase" hidden>${ICO.video}Video della fase</button></div>
       <div class="controlli-palco">${controlliMarkup(true)}
-        <div class="scelta-ruolo" role="group" aria-label="Evidenzia il tuo ruolo"><p>Evidenzia il tuo ruolo</p><div class="chips">${chipsRuoli}</div></div></div>
+        <div class="scelta-ruolo" role="group" aria-label="Evidenzia il tuo ruolo"><p>Tocca il tuo nome o il tuo ruolo</p><div class="chips">${chipsRuoli}</div></div></div>
     </div>
     <aside class="lato${n > 1 ? ' con-fasi' : ''}">
       <div class="studia"><h2>Studia il tuo ruolo</h2><div class="chips" role="group" aria-label="Evidenzia un ruolo">${chipsRuoli}</div>${Object.keys(nomi).length ? `<label class="interruttore"><input type="checkbox" name="mostra-nomi"${st.nomiOn ? ' checked' : ''}> Mostra i nomi sotto le pedine</label>` : ''}</div>
@@ -1278,9 +1332,9 @@ function vistaSchema(id, faseIniz = 1) {
   if (SQ.studiati && st.editor) caricaStudiato(s, studBox());
   $('.lato', app).addEventListener('click', async e => {
     const b = e.target.closest('[data-a=studiato], [data-a=cambia-io]'); if (!b) return;
-    if (b.dataset.a === 'cambia-io') { try { localStorage.removeItem(IO_KEY); } catch { /* niente */ } if (await chiediNome()) aggStudiato(); return; }
+    if (b.dataset.a === 'cambia-io') { try { localStorage.removeItem(IO_KEY); } catch { /* niente */ } if (await chiediNome()) { aggStudiato(); studia(); } return; }
     b.disabled = true; b.textContent = 'Invio…';
-    await segnaStudiato(s); aggStudiato();
+    await segnaStudiato(s); aggStudiato(); studia();
   });
   $('[data-a=video-fase]', app).addEventListener('click', () => { const i = player.fase; if (s.fasi[i].video) apriVideo(s.fasi[i].video, `${s.titolo} · fase ${i + 1}`); });
   $('[data-a=immagine]', app).addEventListener('click', () => {
@@ -1333,19 +1387,32 @@ function vistaSchema(id, faseIniz = 1) {
   });
   const fuoriMenu = e => { if (!e.target.closest('.controlli-palco, .condividi-box')) chiudiMenu(); };
   document.addEventListener('click', fuoriMenu);
+  // «Tu»: si cerca prima il nome del giocatore (vale in ogni modulo), poi il ruolo scelto a mano
   const ruoli = $$('[data-ruolo]', app);
-  const studia = r => {
-    if (r && !s.pedine.some(p => p.id === r)) r = '';
+  const chiSono = () => {
+    const { nome, ruolo } = st.ruolo;
+    const id = nome && Object.keys(nomi).find(r => nomi[r] === nome);
+    if (id) return [id, nome];
+    if (ruolo && s.pedine.some(p => p.id === ruolo)) return [ruolo, ruolo];
+    return ['', ''];
+  };
+  const studia = () => {
+    const [r, etichetta] = chiSono();
     ruoli.forEach(b => { const on = b.dataset.ruolo === r; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-    $('[data-a=tu]', app).textContent = r ? `Tu: ${r}` : 'Tutti';
+    const tu = $('[data-a=tu]', app); tu.innerHTML = r ? `<small>Tu</small>${esc(etichetta)}` : 'Tutti'; tu.title = r ? `Evidenziato: ${etichetta}` : 'Evidenzia il tuo ruolo';
     campo.evidenzia(r);
   };
   ruoli.forEach(b => b.addEventListener('click', () => {
     chiudiMenu();
-    st.ruolo = b.dataset.ruolo; try { localStorage.setItem(RUOLO_KEY, st.ruolo); } catch { /* memoria non disponibile */ }
-    studia(st.ruolo);
+    const r = b.dataset.ruolo;
+    if (!r) st.ruolo = { nome: '', ruolo: '' };
+    else if (nomi[r]) {
+      st.ruolo = { nome: nomi[r], ruolo: r };
+      if (!leggiIo()) try { localStorage.setItem(IO_KEY, nomi[r]); } catch { /* niente */ }
+    } else st.ruolo = { nome: st.ruolo.nome, ruolo: r };
+    scriviRuolo(); studia();
   }));
-  studia(st.ruolo);
+  studia();
   player.vai(Math.min(Math.max(1, faseIniz), n) - 1);
   voci.forEach(v => v.addEventListener('click', () => player.vai(+v.dataset.fase)));
 
@@ -1447,6 +1514,7 @@ function vistaEditor(id, copia = false) {
         <label class="campo-form">Titolo<input name="titolo" maxlength="80" placeholder="es. Angolo 1 – blocco primo palo" value="${esc(d.titolo)}"></label>
         <label class="campo-form">Categoria<select name="categoria">${CATEGORIE.map(c => `<option value="${c.id}"${c.id === d.categoria ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
         <div class="campo-form">Campo<div class="segmenti"><button data-campo="meta">Metà campo</button><button data-campo="intero">Campo intero</button></div></div>
+        <label class="campo-form">Modulo<select name="modulo">${ID_MODULI.map(m => `<option value="${m}"${m === d.modulo ? ' selected' : ''}>${MODULI[m].nome} · ${MODULI[m].desc}</option>`).join('')}</select></label>
         <label class="campo-form">Descrizione<textarea name="descrizione" rows="4" placeholder="Quando si usa, cosa cerca, varianti…">${esc(d.descrizione)}</textarea></label>
         <label class="campo-form">Video dello schema<input name="video" type="url" inputmode="url" placeholder="Link YouTube o Google Drive" value="${esc(d.video || '')}"><small class="tenue nota-campo">Su YouTube anche con il minuto (es. …&amp;t=1m20s). Su Drive il video va condiviso con «Chiunque abbia il link».</small></label>
         <div class="campo-form">In campo<div class="pedine-box"></div></div>
@@ -1567,13 +1635,13 @@ function vistaEditor(id, copia = false) {
     const ha = id => d.pedine.some(p => p.id === id);
     const nAvv = AVV.filter(ha).length;
     $('.pedine-box', app).innerHTML = `
-      <div class="chips">${RUOLI.map(([r, n]) => `<button class="chip ruolo${ha(r) ? ' on' : ''}${r === 'P' ? ' por' : ''}" data-ped="${r}" title="${n}">${r}</button>`).join('')}
+      <div class="chips">${ruoliDi(d.modulo).map(([r, n]) => `<button class="chip ruolo${ha(r) ? ' on' : ''}${r === 'P' ? ' por' : ''}" data-ped="${r}" title="${n}">${r}</button>`).join('')}
         <button class="chip ruolo palla${ha('palla') ? ' on' : ''}" data-ped="palla" title="Palla">Palla</button></div>
       <div class="avv-riga" data-avv-riga><span>Avversari</span><button class="btn piccolo ghost" data-avv="-1" ${nAvv ? '' : 'disabled'} aria-label="Togli avversario">−</button><strong>${nAvv}</strong><button class="btn piccolo ghost" data-avv="1" ${nAvv < 5 ? '' : 'disabled'} aria-label="Aggiungi avversario">+</button></div>`;
   };
   const disegnaInterpreti = () => {
-    const ruoli = RUOLI.filter(([r]) => d.pedine.some(p => p.id === r));
-    $('.interpreti', app).innerHTML = ruoli.length ? ruoli.map(([r, nome]) => `<label title="${esc(nome)}"><span class="sigla${r === 'P' ? ' por' : ''}">${r}</span><input name="nome-${r}" list="dl-rosa" maxlength="30" value="${esc(d.nomi[r] || '')}" placeholder="${esc(st.rosa.quintetto[r] || 'Nessun nome')}"></label>`).join('') : '<span class="tenue">Nessun giocatore in campo</span>';
+    const ruoli = RUOLI.filter(([r]) => d.pedine.some(p => p.id === r)), q = st.rosa.quintetti[d.modulo] || {};
+    $('.interpreti', app).innerHTML = ruoli.length ? ruoli.map(([r]) => `<label title="${esc(nomeRuolo(r, d.modulo))}"><span class="sigla${r === 'P' ? ' por' : ''}">${r}</span><input name="nome-${r}" list="dl-rosa" maxlength="30" value="${esc(d.nomi[r] || '')}" placeholder="${esc(q[r] || 'Nessun nome')}"></label>`).join('') : '<span class="tenue">Nessun giocatore in campo</span>';
   };
   const togglePedina = pid => {
     memo();
@@ -1583,9 +1651,24 @@ function vistaEditor(id, copia = false) {
     } else {
       d.pedine.push({ id: pid, tipo: pid === 'palla' ? 'palla' : AVV.includes(pid) ? 'avv' : 'noi' });
       ordinaPedine(d.pedine);
-      d.fasi.forEach(f => { f.pos[pid] = [...POS0[d.campo][pid]]; });
+      d.fasi.forEach(f => { f.pos[pid] = pos0(d.modulo, d.campo, pid); });
     }
     disegnaPedine(); disegnaInterpreti(); ridisegna(); segna();
+  };
+  const impostaModulo = m => {
+    if (m === d.modulo) return;
+    memo();
+    const f0 = d.fasi[0].pos, vecchi = d.pedine.filter(p => p.tipo === 'noi' && p.id !== 'P').map(p => [p.id, f0[p.id] || pos0(d.modulo, d.campo, p.id)]);
+    const mappa = mappaRuoli(vecchi, m, d.campo), via = id => vecchi.some(([v]) => v === id) && !mappa[id], nuovo = id => mappa[id] || id;
+    d.pedine = ordinaPedine(d.pedine.filter(p => !via(p.id)).map(p => ({ ...p, id: nuovo(p.id) })));
+    d.fasi.forEach(f => {
+      f.pos = Object.fromEntries(Object.entries(f.pos).filter(([k]) => !via(k)).map(([k, q]) => [nuovo(k), q]));
+      if (f.palla) { if (via(f.palla)) delete f.palla; else f.palla = nuovo(f.palla); }
+    });
+    d.nomi = Object.fromEntries(Object.entries(d.nomi || {}).filter(([k]) => mappa[k]).map(([k, v]) => [mappa[k], v]));
+    d.modulo = m;
+    disegnaPedine(); disegnaInterpreti(); ridisegna(); segna();
+    toast(`Modulo ${MODULI[m].nome}: le pedine restano dove sono e prendono le sigle nuove (↶ Annulla per tornare indietro)`);
   };
   const impostaCampo = c => {
     $$('[data-campo]', app).forEach(b => b.classList.toggle('on', b.dataset.campo === c));
@@ -1607,6 +1690,7 @@ function vistaEditor(id, copia = false) {
   // eventi
   $('[name=titolo]', app).addEventListener('input', e => { d.titolo = e.target.value; segna(); });
   $('[name=categoria]', app).addEventListener('change', e => { d.categoria = e.target.value; segna(); });
+  $('[name=modulo]', app).addEventListener('change', e => impostaModulo(e.target.value));
   $('[name=descrizione]', app).addEventListener('input', e => { d.descrizione = e.target.value; segna(); });
   const segnaVideo = (el, imposta) => { const v = el.value.trim(); el.setCustomValidity(v && !linkVideo(v) ? 'Serve un link che inizia con https://' : ''); imposta(linkVideo(v)); segna(); };
   $('[name=video]', app).addEventListener('input', e => segnaVideo(e.target, v => { if (v) d.video = v; else delete d.video; }));
@@ -1685,7 +1769,7 @@ function vistaEditor(id, copia = false) {
         }
         ordinaPedine(d.pedine);
         nuove.forEach(f => {
-          for (const p of d.pedine) if (!f.pos[p.id]) f.pos[p.id] = [...(qui.pos[p.id] || POS0[d.campo][p.id])];
+          for (const p of d.pedine) if (!f.pos[p.id]) f.pos[p.id] = [...(qui.pos[p.id] || pos0(d.modulo, d.campo, p.id))];
           for (const k of Object.keys(f.pos)) if (!d.pedine.some(p => p.id === k)) delete f.pos[k];
           f.segni ||= []; f.frecce ||= [];
         });
@@ -1728,7 +1812,7 @@ function vistaEditor(id, copia = false) {
   function applica(snap) {
     for (const k of Object.keys(d)) delete d[k];
     Object.assign(d, snap);
-    $('[name=titolo]', app).value = d.titolo; $('[name=categoria]', app).value = d.categoria; $('[name=descrizione]', app).value = d.descrizione; $('[name=video]', app).value = d.video || '';
+    $('[name=titolo]', app).value = d.titolo; $('[name=categoria]', app).value = d.categoria; $('[name=modulo]', app).value = d.modulo; $('[name=descrizione]', app).value = d.descrizione; $('[name=video]', app).value = d.video || '';
     $('[name=evidenza]', app).checked = !!d.evidenza; d.nomi ||= {}; disegnaInterpreti();
     $$('[data-campo]', app).forEach(b => b.classList.toggle('on', b.dataset.campo === d.campo));
     disegnaPedine(); campo.imposta(d); player.vai(Math.min(player.fase, d.fasi.length - 1)); segna();
@@ -1819,7 +1903,7 @@ async function salvaLavagne(keepalive = false) {
 const pezzo = (tipo, lbl, p) => ({ id: uid(), tipo, lbl, p });
 function pezziIniziali(campo) {
   const P = POS0[campo];
-  return [...RUOLI.map(([id]) => pezzo(id === 'P' ? 'por' : 'noi', id, [...P[id]])), ...AVV.map(id => pezzo('avv', id.slice(1), [...P[id]])), pezzo('palla', '', [...P.palla])];
+  return [...MODULI['121'].ruoli.map(id => pezzo(id === 'P' ? 'por' : 'noi', id, [...P[id]])), ...AVV.map(id => pezzo('avv', id.slice(1), [...P[id]])), pezzo('palla', '', [...P.palla])];
 }
 const nuovaLavagna = (n = 1) => ({ id: uid(), titolo: 'Lavagna ' + n, campo: 'intero', aggiornato: new Date().toISOString(), pezzi: pezziIniziali('intero'), tratti: [] });
 function normLavagna(l) {
@@ -2164,7 +2248,7 @@ function distintaMarkup(p) {
   return `<div class="distinta">
     <header class="dist-testa"><small>${esc(SQ.nome)}</small><h2>vs ${esc(p.avversario)}</h2><p>${esc(rigaPartita(p)) || 'Data da decidere'}</p></header>
     ${p.convocati.length ? `<section><h3>Convocati <span>${p.convocati.length}</span></h3><ol class="dist-convocati">${p.convocati.map(n => `<li>${esc(n)}</li>`).join('')}</ol></section>` : ''}
-    ${p.quintetti.some(q => Object.keys(q.ruoli).length) ? `<section><h3>Quintetti</h3><div class="dist-quintetti">${p.quintetti.filter(q => Object.keys(q.ruoli).length).map(q => `<div class="dist-q"><strong>${esc(q.nome)}</strong><ul>${RUOLI.filter(([r]) => q.ruoli[r]).map(([r, nome]) => `<li><span class="sigla${r === 'P' ? ' por' : ''}" title="${esc(nome)}">${r}</span>${esc(q.ruoli[r])}</li>`).join('')}</ul></div>`).join('')}</div></section>` : ''}
+    ${p.quintetti.some(q => Object.keys(q.ruoli).length) ? `<section><h3>Quintetti</h3><div class="dist-quintetti">${p.quintetti.filter(q => Object.keys(q.ruoli).length).map(q => `<div class="dist-q"><strong>${esc(q.nome)} <small>${MODULI[q.modulo].nome}</small></strong><ul>${ruoliDi(q.modulo).filter(([r]) => q.ruoli[r]).map(([r, nome]) => `<li><span class="sigla${r === 'P' ? ' por' : ''}" title="${esc(nome)}">${r}</span>${esc(q.ruoli[r])}</li>`).join('')}</ul></div>`).join('')}</div></section>` : ''}
     ${schemi.length ? `<section><h3>Schemi da usare <span>${schemi.length}</span></h3><div class="dist-schemi">${schemi.map(s => `<a href="#/s/${encodeURIComponent(s.id)}">${anteprimaSVG(s)}<span>${esc(s.titolo)}</span></a>`).join('')}</div></section>` : ''}
     ${p.note ? `<section><h3>Note</h3><p class="dist-note">${esc(p.note).replace(/\n/g, '<br>')}</p></section>` : ''}
   </div>`;
@@ -2180,7 +2264,7 @@ async function immagineDistinta(p) {
   const note = p.note ? righe(ctx, p.note, L - 2 * M) : [];
   const colConv = 3, rConv = Math.ceil(p.convocati.length / colConv);
   const hConv = p.convocati.length ? 70 + rConv * 44 + 30 : 0;
-  const hQ = qs.length ? 70 + Math.ceil(qs.length / 2) * (RUOLI.length * 42 + 60) + 10 : 0;
+  const hQ = qs.length ? 70 + Math.ceil(qs.length / 2) * (5 * 42 + 60) + 10 : 0;
   const altMini = miniature.map(im => Math.round(lq * im.height / im.width) + 44);
   const righeMini = []; for (let i = 0; i < altMini.length; i += 3) righeMini.push(Math.max(...altMini.slice(i, i + 3)));
   const hS = schemi.length ? 70 + righeMini.reduce((a, b) => a + b + 20, 0) + 10 : 0;
@@ -2207,15 +2291,15 @@ async function immagineDistinta(p) {
     titolo('Quintetti');
     const lw = (L - 2 * M - 30) / 2;
     qs.forEach((q, i) => {
-      const x = M + (i % 2) * (lw + 30), y0 = y + Math.floor(i / 2) * (RUOLI.length * 42 + 60);
-      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.roundRect?.(x, y0, lw, RUOLI.length * 42 + 44, 12) ?? ctx.rect(x, y0, lw, RUOLI.length * 42 + 44); ctx.fill();
-      ctx.fillStyle = '#0b1d5c'; ctx.font = '700 28px "Barlow Condensed", sans-serif'; ctx.fillText(q.nome.toUpperCase(), x + 18, y0 + 34);
-      RUOLI.forEach(([r], k) => { const yy = y0 + 70 + k * 42;
+      const x = M + (i % 2) * (lw + 30), y0 = y + Math.floor(i / 2) * (5 * 42 + 60);
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.roundRect?.(x, y0, lw, 5 * 42 + 44, 12) ?? ctx.rect(x, y0, lw, 5 * 42 + 44); ctx.fill();
+      ctx.fillStyle = '#0b1d5c'; ctx.font = '700 28px "Barlow Condensed", sans-serif'; ctx.fillText(`${q.nome.toUpperCase()} · ${MODULI[q.modulo].nome}`, x + 18, y0 + 34);
+      ruoliDi(q.modulo).forEach(([r], k) => { const yy = y0 + 70 + k * 42;
         ctx.fillStyle = r === 'P' ? '#2ea3f2' : '#0b1d5c'; ctx.beginPath(); ctx.arc(x + 36, yy - 9, 16, 0, 7); ctx.fill();
         ctx.fillStyle = '#fff'; ctx.font = '700 17px "Barlow Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.fillText(r, x + 36, yy - 3); ctx.textAlign = 'left';
         ctx.fillStyle = q.ruoli[r] ? '#0b1638' : '#9aa5c0'; ctx.font = '600 27px Barlow, sans-serif'; ctx.fillText(q.ruoli[r] || '—', x + 66, yy, lw - 90); });
     });
-    y += Math.ceil(qs.length / 2) * (RUOLI.length * 42 + 60) + 10;
+    y += Math.ceil(qs.length / 2) * (5 * 42 + 60) + 10;
   }
   if (schemi.length) {
     titolo('Schemi da usare', schemi.length);
@@ -2237,8 +2321,8 @@ async function immagineDistinta(p) {
   return new Promise(ok => c.toBlob(ok, 'image/png'));
 }
 function nuovaPartita() {
-  const q = st.rosa.quintetto;
-  return normPartita({ id: uid(), avversario: '', data: '', quintetti: [{ nome: 'Quintetto 1', ruoli: { ...q } }, { nome: 'Quintetto 2', ruoli: {} }], aggiornato: new Date().toISOString() });
+  const m = st.rosa.modulo, q = st.rosa.quintetti[m];
+  return normPartita({ id: uid(), avversario: '', data: '', quintetti: [{ nome: 'Quintetto 1', modulo: m, ruoli: { ...q } }, { nome: 'Quintetto 2', modulo: m, ruoli: {} }], aggiornato: new Date().toISOString() });
 }
 function vistaPartite(id) {
   document.title = `Partite · ${SQ.nome}`;
@@ -2288,8 +2372,8 @@ function vistaPartite(id) {
           ${!rosa.length ? '<small class="tenue nota-campo">Scrivi i giocatori nella <a href="#/rosa">Rosa</a> per sceglierli con un tocco.</small>' : ''}
         </div>
         <div class="campo-form">Quintetti
-          <div class="dist-quintetti-ed">${P.quintetti.map((q, k) => `<fieldset data-q="${k}"><legend><input name="q-nome" value="${esc(q.nome)}" maxlength="30" aria-label="Nome del quintetto"></legend>
-            ${RUOLI.map(([r, nome]) => `<label><span class="sigla${r === 'P' ? ' por' : ''}" title="${esc(nome)}">${r}</span><input name="q-${r}" list="dl-conv" maxlength="30" value="${esc(q.ruoli[r] || '')}" placeholder="${esc(nome)}"></label>`).join('')}</fieldset>`).join('')}</div>
+          <div class="dist-quintetti-ed">${P.quintetti.map((q, k) => `<fieldset data-q="${k}"><legend><input name="q-nome" value="${esc(q.nome)}" maxlength="30" aria-label="Nome del quintetto"><select name="q-modulo" aria-label="Modulo del quintetto">${ID_MODULI.map(m => `<option value="${m}"${m === q.modulo ? ' selected' : ''}>${MODULI[m].nome}</option>`).join('')}</select></legend>
+            ${ruoliDi(q.modulo).map(([r, nome]) => `<label><span class="sigla${r === 'P' ? ' por' : ''}" title="${esc(nome)}">${r}</span><input name="q-${r}" list="dl-conv" maxlength="30" value="${esc(q.ruoli[r] || '')}" placeholder="${esc(nome)}"></label>`).join('')}</fieldset>`).join('')}</div>
           <datalist id="dl-conv">${(P.convocati.length ? P.convocati : rosa).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
           ${P.quintetti.length < 4 ? '<button class="btn piccolo ghost dist-piu" data-a="agg-quintetto">+ Quintetto</button>' : ''}
         </div>
@@ -2310,7 +2394,7 @@ function vistaPartite(id) {
     } else if (a === 'agg-conv' && P) {
       e.preventDefault(); const inp = $('[name=nuovo-conv]', app), n = inp.value.trim().slice(0, 30); if (!n) return;
       if (!P.convocati.includes(n)) P.convocati.push(n); salvaPresto(); salvaOra().then(() => vistaPartite(P.id));
-    } else if (a === 'agg-quintetto' && P) { P.quintetti.push({ nome: `Quintetto ${P.quintetti.length + 1}`, ruoli: {} }); salvaPresto(); salvaOra().then(() => vistaPartite(P.id)); }
+    } else if (a === 'agg-quintetto' && P) { P.quintetti.push({ nome: `Quintetto ${P.quintetti.length + 1}`, modulo: st.rosa.modulo, ruoli: {} }); salvaPresto(); salvaOra().then(() => vistaPartite(P.id)); }
     else if (a === 'immagine-partita' && P) mostraImmagine(immagineDistinta(P), nomeFile('distinta ' + P.avversario + ' ' + (P.data || '')));
     else if (a === 'stampa-partita' && P) {
       const el = document.createElement('div'); el.className = 'stampa stampa-distinta'; el.innerHTML = distintaMarkup(P);
@@ -2327,6 +2411,13 @@ function vistaPartite(id) {
     else if (t.name === 'conv') { P.convocati = $$('[name=conv]:checked', app).map(x => x.value); t.closest('label').classList.toggle('on', t.checked); $('.conta-conv', app).textContent = P.convocati.length; $('#dl-conv', app).innerHTML = P.convocati.map(n => `<option value="${esc(n)}">`).join(''); }
     else if (t.name === 'schema') { P.schemi = $$('[name=schema]:checked', app).map(x => x.value); t.closest('.avv-scelta').classList.toggle('on', t.checked); }
     else if (q && t.name === 'q-nome') P.quintetti[+q.dataset.q].nome = t.value.trim() || `Quintetto ${+q.dataset.q + 1}`;
+    else if (q && t.name === 'q-modulo') {
+      if (e.type !== 'change') return;
+      const Q = P.quintetti[+q.dataset.q], da = Q.modulo, m = t.value;
+      const mappa = mappaRuoli(MODULI[da].ruoli.filter(x => x !== 'P').map(x => [x, pos0(da, 'meta', x)]), m, 'meta');
+      Q.ruoli = Object.fromEntries(Object.entries(Q.ruoli).filter(([k]) => mappa[k]).map(([k, v]) => [mappa[k], v])); Q.modulo = m;
+      salvaPresto(); salvaOra().then(() => vistaPartite(P.id)); return;
+    }
     else if (q && t.name.startsWith('q-')) { const r = t.name.slice(2), v = t.value.trim(); if (v) P.quintetti[+q.dataset.q].ruoli[r] = v; else delete P.quintetti[+q.dataset.q].ruoli[r]; }
     else return;
     const voce = $('.avv-voce.att', app);
