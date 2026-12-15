@@ -50,9 +50,9 @@ const STRUMENTI = [
 const R_PED = 0.85, R_PALLA = 0.42;
 const OFF_P = 0.62; // palla attaccata: sta ai piedi della pedina, in basso a destra
 const piedi = q => [r1(q[0] + OFF_P), r1(q[1] + OFF_P)];
-const BOX = { meta: [18.8, -1.2, 22.9, 22.4], intero: [-1.7, -1.2, 43.4, 22.4] };
+const BOX = { meta: [18.8, -1.6, 22.9, 24], intero: [-1.7, -1.6, 43.4, 24] };
 // in verticale i nomi sotto le pedine sui lati lunghi uscirebbero dal campo: un po' di margine ai lati
-const MARGINE_VERT = 1.4;
+const MARGINE_VERT = 1;
 // posizioni di partenza (metri; campo 40×20, si attacca verso destra)
 const POS0 = {
   meta: { P: [21.4, 10], U: [25, 10], LS: [30, 3.5], LD: [30, 16.5], PV: [36.5, 10], palla: [26.1, 10.7],
@@ -114,7 +114,7 @@ const ICO_STRUM = {
 const riduciMoto = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const TERRENO = `<g class="terreno">
-<rect class="fondo" x="-3.5" y="-3" width="47" height="26"/>
+<rect class="fondo" x="-3.5" y="-3" width="47" height="27"/>
 <rect class="parquet" x="0" y="0" width="40" height="20"/>
 <path class="area" d="M0 2.5A6 6 0 0 1 6 8.5V11.5A6 6 0 0 1 0 17.5ZM40 2.5A6 6 0 0 0 34 8.5V11.5A6 6 0 0 0 40 17.5Z"/>
 <g class="porte"><rect x="-1" y="8.5" width="1" height="3"/><rect x="40" y="8.5" width="1" height="3"/></g>
@@ -152,7 +152,7 @@ function impostaGesso(on) {
 const leggiNomi = () => { try { return localStorage.getItem(NOMI_KEY) !== '0'; } catch { return true; } };
 const st = { schemi: [], partite: [], rosa: normalizzaRosa({}), nomiOn: leggiNomi(), riordina: false, editor: false, ruolo: leggiRuolo(), filtro: 'tutte', cerca: '', velocita: 1, loop: false, strumento: 'sposta', dirty: false };
 const app = document.getElementById('app');
-let pulisci = null, hashPrec = location.hash, ignoraHash = false;
+let pulisci = null, hashPrec = location.hash;
 
 // ───────────────────────── utilità ─────────────────────────
 const $ = (s, r = document) => r.querySelector(s);
@@ -190,8 +190,10 @@ const chiediTesto = (iniz = '') => new Promise(res => {
 });
 
 async function apiPost(path, body, keepalive = false) {
-  let r;
-  try { r = await fetch(path, { method: 'POST', keepalive, headers: { 'Content-Type': 'application/json', 'X-Futsal': '1' }, body: JSON.stringify(body || {}) }); }
+  let r; const testo = JSON.stringify(body || {});
+  // i browser rifiutano le richieste «keepalive» oltre 64 KB: in quel caso si manda normale
+  if (keepalive && new Blob([testo]).size > 60000) keepalive = false;
+  try { r = await fetch(path, { method: 'POST', keepalive, headers: { 'Content-Type': 'application/json', 'X-Futsal': '1' }, body: testo }); }
   catch { throw new Error(['localhost', '127.0.0.1'].includes(location.hostname) ? 'il server locale è spento: riapri l\'app Futsal Schemi dal Desktop' : 'il Mac non risponde: controlla che sia acceso e sullo stesso Wi-Fi'); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.errore || (r.status >= 500 ? 'il server locale ha avuto un problema, riprova' : 'richiesta rifiutata dal server locale'));
@@ -246,7 +248,7 @@ function apriVideo(url, titolo) {
 }
 
 function normalizzaRosa(r) {
-  const giocatori = [...new Set((Array.isArray(r?.giocatori) ? r.giocatori : []).map(g => String(g || '').trim()).filter(Boolean))].slice(0, 60);
+  const giocatori = [...new Set((Array.isArray(r?.giocatori) ? r.giocatori : []).map(g => String(g || '').trim().slice(0, 30)).filter(Boolean))].slice(0, 60);
   const pulisci = (q, m) => { const o = chiaviNuove(q), out = {}; for (const id of MODULI[m].ruoli) { const n = String(o[id] || '').trim(); if (n) out[id] = n.slice(0, 30); } return out; };
   const quintetti = Object.fromEntries(ID_MODULI.map(m => [m, pulisci(m === '121' ? (r?.quintetti?.['121'] || r?.quintetto) : r?.quintetti?.[m], m)]));
   // «quintetto» resta uguale all'1-2-1 per le versioni dell'app rimaste in memoria sui telefoni
@@ -259,18 +261,29 @@ function nomiDi(s) {
   for (const p of s.pedine) if (p.tipo === 'noi') { const n = s.nomi?.[p.id] || q[p.id]; if (n) out[p.id] = n; }
   return out;
 }
-// i salvataggi vanno in fila: ognuno parte con la versione lasciata dal precedente,
-// così due salvataggi ravvicinati (es. uscita dall'editor ed eliminazione) non si sovrappongono
-let codaSalva = Promise.resolve();
-const salvataggiFiniti = () => codaSalva;
-function salvaDati(schemi, rosa = st.rosa, keepalive = false, partite = st.partite) {
-  // alla chiusura della pagina non si aspetta: la richiesta deve partire subito
-  if (keepalive) return salvaDatiOra(schemi, rosa, true, partite);
-  const p = codaSalva.then(() => salvaDatiOra(schemi, rosa, false, partite));
+// i salvataggi vanno in fila e ognuno dice solo cosa cambia («cambia» riceve i dati del momento):
+// così due salvataggi ravvicinati non si cancellano a vicenda
+let codaSalva = Promise.resolve(), inAttesa = 0;
+function inFila(fn) {
+  inAttesa++;
+  const p = codaSalva.then(fn).finally(() => { inAttesa--; });
   codaSalva = p.catch(() => {});
   return p;
 }
-async function salvaDatiOra(schemi, rosa, keepalive, partite) {
+// aspetta i salvataggi in corso (al massimo un paio di secondi, se il server non risponde)
+async function salvataggiFiniti(max = 2500) {
+  const t0 = Date.now();
+  while (inAttesa && Date.now() - t0 < max) {
+    await Promise.race([codaSalva, new Promise(ok => setTimeout(ok, max - (Date.now() - t0)))]);
+    await new Promise(ok => setTimeout(ok));
+  }
+}
+function salvaDati(cambia, keepalive = false) {
+  // alla chiusura della pagina non si aspetta: la richiesta deve partire subito
+  return keepalive ? salvaDatiOra(cambia, true) : inFila(() => salvaDatiOra(cambia, false));
+}
+async function salvaDatiOra(cambia, keepalive) {
+  const attuali = { schemi: st.schemi, rosa: st.rosa, partite: st.partite }, { schemi, rosa, partite } = { ...attuali, ...cambia(attuali) };
   if (st.web) { st.schemi = schemi; st.rosa = rosa; st.partite = partite; scriviLavoro(); return; }
   const r = await apiPost('api/salva', { versione: 1, squadra: SQ.nome, rosa, schemi, partite, _base: st.versione || undefined }, keepalive);
   st.schemi = schemi; st.rosa = rosa; st.partite = partite;
@@ -289,7 +302,7 @@ function normPartita(p) {
   const nomi = v => [...new Set((Array.isArray(v) ? v : []).map(x => testo(x, 30)).filter(Boolean))];
   return { id: String(p?.id || uid()), avversario: testo(p?.avversario, 60) || 'Avversario',
     data: /^\d{4}-\d{2}-\d{2}$/.test(p?.data) ? p.data : '', ora: /^\d{2}:\d{2}$/.test(p?.ora) ? p.ora : '', ritrovo: /^\d{2}:\d{2}$/.test(p?.ritrovo) ? p.ritrovo : '',
-    luogo: testo(p?.luogo, 80), convocati: nomi(p?.convocati).slice(0, 25),
+    luogo: testo(p?.luogo, 80), convocati: nomi(p?.convocati).slice(0, 60),
     quintetti: (Array.isArray(p?.quintetti) ? p.quintetti : []).slice(0, 4).map((q, i) => {
       const m = modulo(q?.modulo), rr = chiaviNuove(q?.ruoli);
       return { nome: testo(q?.nome, 30) || `Quintetto ${i + 1}`, modulo: m, ruoli: Object.fromEntries(MODULI[m].ruoli.map(r => [r, testo(rr[r], 30)]).filter(([, n]) => n)) };
@@ -381,13 +394,16 @@ async function pubblicaDalSito() {
   for (let tentativo = 0; ; tentativo++) {
     const { dati: remoto, sha } = await leggiDaGitHub();
     const mio = { versione: 1, squadra: SQ.nome, rosa: st.rosa, schemi: st.schemi, partite: st.partite };
+    const inviato = canonico(mio);
     const finale = sha === lavoro.sha ? mio : unisciSchemi(lavoro.base, mio, remoto);
     const testo = JSON.stringify(finale, null, 1);
     const quando = new Date().toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     try {
       const r = await gh('contents/schemi.json', { method: 'PUT', body: JSON.stringify({ message: `Aggiornamento schemi dall'allenatore ${quando}`, content: b64(new TextEncoder().encode(testo)), sha, branch: SQ.ramo || 'main' }) });
       lavoro = { base: finale, sha: r.content.sha };
-      applicaDati(finale);
+      // quello che è stato cambiato mentre si pubblicava resta, da pubblicare dopo
+      const adesso = { versione: 1, squadra: SQ.nome, rosa: st.rosa, schemi: st.schemi, partite: st.partite };
+      applicaDati(canonico(adesso) === inviato ? finale : unisciSchemi(JSON.parse(inviato), adesso, finale));
       scriviLavoro();
       return;
     } catch (err) { if (err.stato !== 409 || tentativo >= 2) throw err; }
@@ -512,7 +528,7 @@ async function recuperaBozza() {
   const s0 = st.schemi.find(s => s.id === b.d.id), salvato = s0 ? Date.parse(s0.aggiornato || 0) || 0 : 0;
   if (s0 && b.quando <= salvato + 500) { localStorage.removeItem(BOZZA_KEY); return; }
   const rec = normalizza({ ...b.d, titolo: titoloSalvato(b.d), aggiornato: new Date().toISOString() });
-  try { await salvaDati(conSchema(st.schemi, rec)); localStorage.removeItem(BOZZA_KEY); toast(`Recuperate le ultime modifiche di «${rec.titolo}»`); }
+  try { await salvaDati(d => ({ schemi: conSchema(d.schemi, rec) })); localStorage.removeItem(BOZZA_KEY); toast(`Recuperate le ultime modifiche di «${rec.titolo}»`); }
   catch { /* server non raggiungibile: la bozza resta e si riprova alla prossima apertura */ }
 }
 
@@ -789,7 +805,7 @@ class Campo {
 
 // ───────────────────────── riproduzione ─────────────────────────
 function creaPlayer(campo, getS, onAgg) {
-  let fase = 0, inCorso = false, occupato = false, token = 0;
+  let fase = 0, arrivo = 0, inCorso = false, occupato = false, token = 0;
   const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
   function mostra(i) {
     const s = getS(); fase = Math.max(0, Math.min(i, s.fasi.length - 1));
@@ -811,11 +827,11 @@ function creaPlayer(campo, getS, onAgg) {
       const scie = riduciMoto() ? [] : Object.keys({ ...P0, ...P1 }).filter(id => P0[id] && P1[id] && dist(P0[id], P1[id]) > 0.6);
       const tracce = Object.fromEntries(scie.map(id => [id, [P0[id]]]));
       const volo = !conduce && P0.palla && P1.palla && dist(P0.palla, P1.palla) > 0.6;
-      occupato = true; campo.frecceVisibili(false);
+      occupato = true; arrivo = a; campo.frecceVisibili(false);
       campo.gT.classList.remove('svanisce'); campo.gT.innerHTML = '';
       onAgg(a, inCorso, true); // nota e contatore passano subito alla fase in arrivo
       const passo = now => {
-        if (tk !== token) { occupato = false; return res(false); }
+        if (tk !== token) return res(false); // chi ha cambiato fase ha già sistemato lo stato
         const t = Math.min(1, (now - t0) / D), k = ease(t), pos = {};
         for (const id of Object.keys({ ...P0, ...P1 })) {
           const p = P0[id] || P1[id], q = P1[id] || P0[id];
@@ -845,8 +861,9 @@ function creaPlayer(campo, getS, onAgg) {
   const attendi = (ms, tk) => new Promise(r => setTimeout(() => r(tk === token), ms));
   async function play() {
     if (getS().fasi.length < 2) return;
-    const tk = ++token; inCorso = true;
-    if (fase >= getS().fasi.length - 1) mostra(0); else onAgg(fase, true);
+    if (occupato) fase = arrivo; // play durante un cambio di fase: si riparte da quella in arrivo
+    const tk = ++token; inCorso = true; occupato = false;
+    mostra(fase >= getS().fasi.length - 1 ? 0 : fase);
     for (;;) {
       if (!await attendi(1000 / st.velocita, tk)) return;
       if (!await anima(fase, fase + 1, tk)) return;
@@ -858,15 +875,19 @@ function creaPlayer(campo, getS, onAgg) {
     }
     inCorso = false; onAgg(fase, false);
   }
+  // interrompe l'animazione e toglie le scie rimaste a metà
+  function ferma() { token++; inCorso = false; if (occupato) { occupato = false; campo.gT.innerHTML = ''; } }
   return {
     play,
-    pausa() { token++; inCorso = false; occupato = false; mostra(fase); },
+    pausa() { ferma(); mostra(fase); },
     async passo(dir) {
-      const a = fase + dir; if (a < 0 || a >= getS().fasi.length) return;
-      const tk = ++token; inCorso = false; onAgg(fase, false); await anima(fase, a, tk);
+      const da = occupato ? arrivo : fase, a = da + dir; if (a < 0 || a >= getS().fasi.length) return;
+      const tk = ++token; inCorso = false;
+      if (occupato) { ferma(); mostra(da); token = tk; } else onAgg(fase, false); // due tocchi veloci = due fasi
+      await anima(fase, a, tk);
     },
-    vai(i) { token++; inCorso = false; occupato = false; mostra(i); },
-    get fase() { return fase; }, get inCorso() { return inCorso; }, get occupato() { return occupato || inCorso; },
+    vai(i) { ferma(); mostra(i); },
+    get fase() { return fase; }, get vista() { return occupato ? arrivo : fase; }, get inCorso() { return inCorso; }, get occupato() { return occupato || inCorso; },
     distruggi() { token++; },
   };
 }
@@ -924,7 +945,7 @@ function montaControlli(root, player, getS) {
 
 function tastiPlayer(player) {
   const h = e => {
-    if (e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey) return;
+    if (e.defaultPrevented || e.target.closest('input, textarea, select, dialog') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === ' ') { e.preventDefault(); player.inCorso ? player.pausa() : player.play(); }
     else if (e.key === 'ArrowRight') player.passo(1);
     else if (e.key === 'ArrowLeft') player.passo(-1);
@@ -1021,10 +1042,13 @@ function vistaLista() {
     const b = e.target.closest('[data-sposta]'); if (!b || b.disabled) return;
     const card = b.closest('[data-schema]'), carte = [...card.parentElement.children], j = carte.indexOf(card) + +b.dataset.sposta;
     if (j < 0 || j >= carte.length) return;
-    const a = st.schemi.findIndex(x => x.id === card.dataset.schema), c = st.schemi.findIndex(x => x.id === carte[j].dataset.schema);
-    const nuovi = [...st.schemi]; [nuovi[a], nuovi[c]] = [nuovi[c], nuovi[a]];
+    const scambia = d => {
+      const nuovi = [...d.schemi], a = nuovi.findIndex(x => x.id === card.dataset.schema), c = nuovi.findIndex(x => x.id === carte[j].dataset.schema);
+      if (a >= 0 && c >= 0) [nuovi[a], nuovi[c]] = [nuovi[c], nuovi[a]];
+      return { schemi: nuovi };
+    };
     $$('[data-sposta]', gruppi).forEach(x => { x.disabled = true; });
-    try { await salvaDati(nuovi); } catch (err) { toast('Ordine non salvato: ' + err.message, 'errore'); }
+    try { await salvaDati(scambia); } catch (err) { toast('Ordine non salvato: ' + err.message, 'errore'); }
     disegna();
     const dove = $$('[data-schema]', gruppi).find(x => x.dataset.schema === card.dataset.schema);
     const tasto = dove && ($(`[data-sposta="${b.dataset.sposta}"]:not([disabled])`, dove) || $('[data-sposta]:not([disabled])', dove));
@@ -1104,12 +1128,13 @@ function vistaRosa() {
     clearTimeout(timer); if (!sporca && !manuale) return;
     sporca = false; const r = leggi();
     try {
-      await salvaDati(st.schemi, r);
+      await salvaDati(() => ({ rosa: r }));
       if (attivo && !sporca) { stato.textContent = 'Salvato'; stato.className = 'stato-salv'; }
       if (manuale) toast('Rosa salvata. Per mostrarla ai giocatori: «Pubblica sul sito» dall\'elenco');
     } catch (err) {
       sporca = true;
       if (attivo) { stato.textContent = 'Non salvato: ' + err.message + '. Riprovo tra poco'; stato.className = 'stato-salv errore'; timer = setTimeout(salvaRosa, 5000); }
+      else toast('Rosa non salvata: ' + err.message, 'errore');
     }
   };
   const suInput = () => {
@@ -1118,7 +1143,7 @@ function vistaRosa() {
   };
   app.addEventListener('input', suInput);
   $('[data-a=salva-rosa]', app).addEventListener('click', () => salvaRosa(true));
-  const allaChiusura = () => { if (sporca) salvaDati(st.schemi, leggi(), true).catch(() => {}); };
+  const allaChiusura = () => { if (sporca) salvaDati(() => ({ rosa: leggi() }), true).catch(() => {}); };
   addEventListener('pagehide', allaChiusura);
   pulisci = () => { attivo = false; app.removeEventListener('input', suInput); removeEventListener('pagehide', allaChiusura); if (sporca) salvaRosa(); };
 }
@@ -1129,7 +1154,7 @@ async function pubblica(e) {
   b.disabled = true; const testo = b.textContent; b.textContent = 'Pubblico…';
   try {
     if (st.web) { await pubblicaDalSito(); toast('Pubblicato! I giocatori lo vedono entro un paio di minuti'); }
-    else { const r = await apiPost('api/pubblica'); toast(r.messaggio || 'Pubblicato!'); }
+    else { await salvataggiFiniti(); const r = await apiPost('api/pubblica'); toast(r.messaggio || 'Pubblicato!'); }
   }
   catch (err) { toast(err.message, 'errore'); }
   finally { b.disabled = false; b.textContent = testo; }
@@ -1145,8 +1170,9 @@ function stileImmagine() {
     let css = await (await fetch('app.css')).text();
     const urls = [...new Set([...css.matchAll(/url\("(fonts\/[^"]+\.woff2)"\)/g)].map(m => m[1]))];
     for (const u of urls) { try { css = css.split(`url("${u}")`).join(`url("${await aDataUrl(await (await fetch(u)).blob())}")`); } catch { /* carattere di riserva */ } }
-    return css.replace(/@media \(prefers-color-scheme: dark\)\s*\{[\s\S]*?\n\}\n/, '');
+    return css.replace(/@media \(prefers-color-scheme: dark\)/g, '@media not all');
   })();
+  stilePronto.catch(() => { stilePronto = null; }); // senza rete: si riprova la prossima volta
   return stilePronto;
 }
 async function svgImmagine(markup, larghezza) {
@@ -1165,6 +1191,7 @@ async function svgImmagine(markup, larghezza) {
     return img;
   } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
 }
+const riquadro = (ctx, x, y, w, h, raggio) => { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, raggio); else ctx.rect(x, y, w, h); ctx.fill(); };
 function righe(ctx, testo, max) {
   const out = [];
   for (const par of String(testo).split('\n')) {
@@ -1201,7 +1228,7 @@ async function componiImmagine({ titolo, sotto, quadri, colonne = 1, larghezza =
     const h = Math.round(lq * imgs[i].height / imgs[i].width);
     ctx.drawImage(imgs[i], x, y, lq, h);
     if (q.n) {
-      ctx.fillStyle = '#0b1d5c'; ctx.beginPath(); ctx.roundRect?.(x + 12, y + 12, 50, 50, 8) ?? ctx.rect(x + 12, y + 12, 50, 50); ctx.fill();
+      ctx.fillStyle = '#0b1d5c'; riquadro(ctx, x + 12, y + 12, 50, 50, 8);
       ctx.fillStyle = '#ffffff'; ctx.font = '700 36px "Barlow Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.fillText(String(q.n), x + 37, y + 50); ctx.textAlign = 'left';
     }
     ctx.fillStyle = '#0f1f2e'; ctx.font = '500 26px Barlow, sans-serif';
@@ -1246,6 +1273,8 @@ function chiediNome() {
     let scelto = '';
     const ok = n => {
       scelto = n.trim().slice(0, 30); if (!scelto) return;
+      // telefono passato a un altro giocatore: le conferme di prima non sono sue
+      const prima = leggiIo(); if (prima && !stessoNome(prima, scelto)) try { localStorage.removeItem(STUDIATI_KEY); localStorage.removeItem(PRESENZE_KEY); } catch { /* niente */ }
       try { localStorage.setItem(IO_KEY, scelto); } catch { /* niente */ }
       st.ruolo = { ...st.ruolo, nome: scelto }; scriviRuolo(); dl.close();
     };
@@ -1300,7 +1329,7 @@ const convocato = (p, nome) => !!nome && p.convocati.some(n => stessoNome(n, nom
 // riquadro per il giocatore, sotto la fascia della prossima partita e nella distinta
 function montaPresenza(el, p) {
   if (!el) return;
-  if (!SQ.studiati || st.editor || !p.convocati.length) { el.hidden = true; return; }
+  if (!SQ.studiati || st.editor || !p.convocati.length || (p.data && p.data < oggiISO())) { el.hidden = true; return; }
   let scelta = null; // risposta che si sta scrivendo (forse/no con il motivo)
   const disegna = () => {
     const nome = ioNome();
@@ -1431,7 +1460,7 @@ function vistaSchema(id, faseIniz = 1) {
   if (SQ.studiati && st.editor) caricaStudiato(s, studBox());
   $('.lato', app).addEventListener('click', async e => {
     const b = e.target.closest('[data-a=studiato], [data-a=cambia-io]'); if (!b) return;
-    if (b.dataset.a === 'cambia-io') { try { localStorage.removeItem(IO_KEY); } catch { /* niente */ } if (await chiediNome()) { aggStudiato(); studia(); } return; }
+    if (b.dataset.a === 'cambia-io') { if (await chiediNome()) { aggStudiato(); studia(); } return; }
     b.disabled = true; b.textContent = 'Invio…';
     await segnaStudiato(s); aggStudiato(); studia();
   });
@@ -1441,8 +1470,7 @@ function vistaSchema(id, faseIniz = 1) {
     const nota = st.web ? 'Sparisce anche per i giocatori dopo «Pubblica sul sito».' : 'Se cambi idea lo ritrovi in Cronologia.';
     if (!confirm(`Eliminare lo schema «${s.titolo}»?\n${nota}`)) return;
     btn.disabled = true;
-    // prima si lasciano finire eventuali salvataggi in corso (es. appena usciti dall'editor)
-    try { await salvataggiFiniti(); await salvaDati(st.schemi.filter(x => x.id !== s.id)); togliBozza(s.id); toast(st.web ? 'Schema eliminato. Ricorda di pubblicare.' : 'Schema eliminato'); location.hash = '#/'; }
+    try { await salvaDati(d => ({ schemi: d.schemi.filter(x => x.id !== s.id) })); togliBozza(s.id); toast(st.web ? 'Schema eliminato. Ricorda di pubblicare.' : 'Schema eliminato'); location.hash = '#/'; }
     catch (err) { btn.disabled = false; toast('Eliminazione non riuscita: ' + err.message, 'errore'); }
   });
   $('[data-a=immagine]', app).addEventListener('click', () => {
@@ -1499,7 +1527,7 @@ function vistaSchema(id, faseIniz = 1) {
   const ruoli = $$('[data-ruolo]', app);
   const chiSono = () => {
     const { nome, ruolo } = st.ruolo;
-    const id = nome && Object.keys(nomi).find(r => nomi[r] === nome);
+    const id = nome && Object.keys(nomi).find(r => stessoNome(nomi[r], nome));
     if (id) return [id, nome];
     if (ruolo && s.pedine.some(p => p.id === ruolo)) return [ruolo, ruolo];
     return ['', ''];
@@ -1539,7 +1567,7 @@ function vistaSchema(id, faseIniz = 1) {
   $('[data-p=proietta]', app).addEventListener('click', () => proietta(!document.body.classList.contains('proiezione')));
   $('[data-a=esci-proiezione]', app).addEventListener('click', () => proietta(false));
   const tastiExtra = e => {
-    if (e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest('input, textarea, select, dialog') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'f' || e.key === 'F') proietta(!document.body.classList.contains('proiezione'));
     else if (e.key === 'Escape' && document.body.classList.contains('proiezione')) proietta(false);
   };
@@ -1655,7 +1683,7 @@ function vistaEditor(id, copia = false) {
     scriviBozza(d); mostraStato('Salvataggio…', 'sporco');
     clearTimeout(timer); timer = setTimeout(salvaAuto, 1000);
   };
-  const daSalvare = () => { const c = clone(d); c.titolo = titoloSalvato(d); c.aggiornato = new Date().toISOString(); return conSchema(st.schemi, c); };
+  const daSalvare = () => { const c = clone(d); c.titolo = titoloSalvato(d); c.aggiornato = new Date().toISOString(); return d0 => ({ schemi: conSchema(d0.schemi, c) }); };
   const primoSalvataggio = () => {
     if (esiste) return;
     esiste = true;
@@ -1685,7 +1713,10 @@ function vistaEditor(id, copia = false) {
     return inCorso;
   }
   const futuro = [];
-  const memo = () => { storico.push(JSON.stringify(d)); if (storico.length > 150) storico.shift(); futuro.length = 0; };
+  let futuroPrec = [], testoPrec = '';
+  const memo = () => { futuroPrec = [...futuro]; testoPrec = ''; storico.push(JSON.stringify(d)); if (storico.length > 150) storico.shift(); futuro.length = 0; };
+  // anche i testi si annullano: un passo per ogni casella, non per ogni lettera
+  const memoTesto = casella => { if (testoPrec !== casella) { memo(); testoPrec = casella; } };
 
   const campo = new Campo($('.campo-host', app), {
     editabile: true,
@@ -1694,7 +1725,7 @@ function vistaEditor(id, copia = false) {
     inizioModifica: memo,
     selezione: n => { const p = $('.sel-info', app); p.hidden = n < 2; p.textContent = `${n} pedine selezionate: trascinane una per spostarle insieme, Esc per togliere la selezione`; },
     fineModifica: (mosso, id) => {
-      if (!mosso) { storico.pop(); return; }
+      if (!mosso) { storico.pop(); futuro.push(...futuroPrec); return; } // un clic senza spostare non toglie «Ripeti»
       if (id === 'palla') aggancia(); else if (id && fase().palla === id) ridisegna();
       segna();
     },
@@ -1796,18 +1827,22 @@ function vistaEditor(id, copia = false) {
   };
 
   // eventi
-  $('[name=titolo]', app).addEventListener('input', e => { d.titolo = e.target.value; segna(); });
-  $('[name=categoria]', app).addEventListener('change', e => { d.categoria = e.target.value; segna(); });
+  $('[name=titolo]', app).addEventListener('input', e => { memoTesto('titolo'); d.titolo = e.target.value; segna(); });
+  $('[name=categoria]', app).addEventListener('change', e => { memo(); d.categoria = e.target.value; segna(); });
   $('[name=modulo]', app).addEventListener('change', e => impostaModulo(e.target.value));
-  $('[name=descrizione]', app).addEventListener('input', e => { d.descrizione = e.target.value; segna(); });
-  const segnaVideo = (el, imposta) => { const v = el.value.trim(); el.setCustomValidity(v && !linkVideo(v) ? 'Serve un link che inizia con https://' : ''); imposta(linkVideo(v)); segna(); };
-  $('[name=video]', app).addEventListener('input', e => segnaVideo(e.target, v => { if (v) d.video = v; else delete d.video; }));
+  $('[name=descrizione]', app).addEventListener('input', e => { memoTesto('descrizione'); d.descrizione = e.target.value; segna(); });
+  const segnaVideo = (el, casella, imposta) => { memoTesto(casella); const v = el.value.trim(); el.setCustomValidity(v && !linkVideo(v) ? 'Serve un link che inizia con https://' : ''); imposta(linkVideo(v)); segna(); };
+  $('[name=video]', app).addEventListener('input', e => segnaVideo(e.target, 'video', v => { if (v) d.video = v; else delete d.video; }));
   const videoFase = $('.video-fase-ed', app);
-  videoFase.addEventListener('input', () => segnaVideo(videoFase, v => { const f = d.fasi[player.fase]; if (v) f.video = v; else delete f.video; }));
-  nota.addEventListener('input', () => { d.fasi[player.fase].nota = nota.value; segna(); });
-  $('[name=evidenza]', app).addEventListener('change', e => { d.evidenza = e.target.checked; segna(); });
+  videoFase.addEventListener('input', () => { fermo(); segnaVideo(videoFase, 'video' + player.fase, v => { const f = d.fasi[player.fase]; if (v) f.video = v; else delete f.video; }); });
+  // si scrive sempre nella fase che si vede: l'animazione si ferma
+  const fermo = () => { if (player.occupato) player.vai(player.vista); };
+  for (const el of [nota, videoFase]) el.addEventListener('focus', () => { fermo(); const f = d.fasi[player.fase]; el.value = (el === nota ? f.nota : f.video) || ''; });
+  nota.addEventListener('input', () => { fermo(); memoTesto('nota' + player.fase); d.fasi[player.fase].nota = nota.value; segna(); });
+  $('[name=evidenza]', app).addEventListener('change', e => { memo(); d.evidenza = e.target.checked; segna(); });
   $('.interpreti', app).addEventListener('input', e => {
     const r = e.target.name?.replace('nome-', ''); if (!r) return;
+    memoTesto('nome' + r);
     const v = e.target.value.trim(); if (v) d.nomi[r] = v; else delete d.nomi[r];
     campo.ridisegna(); segna();
   });
@@ -1837,9 +1872,8 @@ function vistaEditor(id, copia = false) {
     elimina: async () => {
       if (!confirm(`Eliminare definitivamente lo schema «${d.titolo || 'senza titolo'}»?`)) return;
       eliminato = true; clearTimeout(timer); await inCorso;
-      const nuovi = st.schemi.filter(s => s.id !== d.id);
-      try { await salvaDati(nuovi); togliBozza(d.id); sporco = false; st.dirty = false; toast('Schema eliminato'); location.hash = '#/'; }
-      catch (err) { eliminato = false; toast('Eliminazione non riuscita: ' + err.message, 'errore'); }
+      try { await salvaDati(d0 => ({ schemi: d0.schemi.filter(s => s.id !== d.id) })); togliBozza(d.id); sporco = false; st.dirty = false; toast('Schema eliminato'); location.hash = '#/'; }
+      catch (err) { eliminato = false; if (sporco) salvaAuto(); toast('Eliminazione non riuscita: ' + err.message, 'errore'); }
     },
     'nuova-fase': () => {
       memo(); const i = player.fase;
@@ -1870,8 +1904,16 @@ function vistaEditor(id, copia = false) {
         const s = ok.find(x => x.id === sel.value), scelte = $$('input:checked', voci).map(x => s.fasi[+x.value]);
         if (!scelte.length) return;
         memo();
-        const nuove = clone(scelte), i = player.fase, qui = d.fasi[i];
-        for (const p of s.pedine) if (!d.pedine.some(x => x.id === p.id) && nuove.some(f => f.pos[p.id])) {
+        // l'altro schema può avere un altro modulo: le sigle diventano quelle di questo
+        const p0 = scelte[0].pos, mappa = mappaRuoli(s.pedine.filter(p => p.tipo === 'noi' && p.id !== 'P').map(p => [p.id, p0[p.id] || pos0(s.modulo, s.campo, p.id)]), d.modulo, d.campo);
+        const qua = id => id === 'palla' || AVV.includes(id) ? id : mappa[id];
+        const arrivate = s.pedine.filter(p => qua(p.id)).map(p => ({ ...p, id: qua(p.id) }));
+        const nuove = clone(scelte).map(f => {
+          f.pos = Object.fromEntries(Object.entries(f.pos).filter(([k]) => qua(k)).map(([k, q]) => [qua(k), q]));
+          if (f.palla) { if (qua(f.palla)) f.palla = qua(f.palla); else delete f.palla; }
+          return f;
+        }), i = player.fase, qui = d.fasi[i];
+        for (const p of arrivate) if (!d.pedine.some(x => x.id === p.id) && nuove.some(f => f.pos[p.id])) {
           d.pedine.push({ ...p }); const da = nuove.find(f => f.pos[p.id]).pos[p.id];
           d.fasi.forEach(f => { f.pos[p.id] = [...da]; });
         }
@@ -1882,7 +1924,7 @@ function vistaEditor(id, copia = false) {
           f.segni ||= []; f.frecce ||= [];
         });
         d.fasi.splice(i + 1, 0, ...nuove);
-        disegnaPedine(); campo.imposta(d); player.vai(i + 1); segna();
+        disegnaPedine(); disegnaInterpreti(); campo.imposta(d); player.vai(i + 1); segna();
         toast(`${nuove.length === 1 ? 'Copiata 1 fase' : `Copiate ${nuove.length} fasi`} da «${s.titolo}»`);
       });
     },
@@ -1918,12 +1960,14 @@ function vistaEditor(id, copia = false) {
     applica(JSON.parse(futuro.pop()));
   }
   function applica(snap) {
+    testoPrec = '';
     for (const k of Object.keys(d)) delete d[k];
     Object.assign(d, snap);
     $('[name=titolo]', app).value = d.titolo; $('[name=categoria]', app).value = d.categoria; $('[name=modulo]', app).value = d.modulo; $('[name=descrizione]', app).value = d.descrizione; $('[name=video]', app).value = d.video || '';
     $('[name=evidenza]', app).checked = !!d.evidenza; d.nomi ||= {}; disegnaInterpreti();
     $$('[data-campo]', app).forEach(b => b.classList.toggle('on', b.dataset.campo === d.campo));
-    disegnaPedine(); campo.imposta(d); player.vai(Math.min(player.fase, d.fasi.length - 1)); segna();
+    disegnaPedine(); campo.imposta(d); player.vai(Math.min(player.fase, d.fasi.length - 1));
+    const f = fase(); nota.value = f.nota; videoFase.value = f.video || ''; segna();
   }
   async function salva() {
     sporco = true; await inCorso; await salvaAuto();
@@ -1937,7 +1981,7 @@ function vistaEditor(id, copia = false) {
   const tasti = e => {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); salva(); return; }
-    if (e.target.closest('input, textarea, select')) return;
+    if (e.target.closest('input, textarea, select, dialog')) return;
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? ripeti() : annulla(); return; }
     if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); ripeti(); return; }
     if (mod && e.key.toLowerCase() === 'c' && !getSelection()?.toString()) { e.preventDefault(); azioni['copia-segni'](); return; }
@@ -1958,7 +2002,7 @@ function vistaEditor(id, copia = false) {
   document.addEventListener('keydown', tasti);
   const viaTasti = tastiPlayer(player);
   // chiudendo la finestra: ultimo invio al server (la copia nel browser resta comunque)
-  const primaDiUscire = () => { if (sporco && !eliminato) { scriviBozza(d); salvaDati(daSalvare(), st.rosa, true).then(() => togliBozza(d.id), () => {}); } };
+  const primaDiUscire = () => { if (sporco && !eliminato) { scriviBozza(d); salvaDati(daSalvare(), true).then(() => togliBozza(d.id), () => {}); } };
   addEventListener('pagehide', primaDiUscire);
 
   disegnaPedine(); disegnaInterpreti(); impostaCampo(d.campo); scegliStrumento(st.strumento === 'gomma' ? 'sposta' : st.strumento);
@@ -1997,16 +2041,33 @@ function unisciLavagne(a, b) {
   for (const x of [...a, ...b]) { const y = m.get(x.id); if (!y || (x.aggiornato || '') > (y.aggiornato || '')) m.set(x.id, x); }
   return [...m.values()].sort((x, y) => (y.aggiornato || '').localeCompare(x.aggiornato || ''));
 }
+// lavagne cambiate qui e non ancora arrivate al Mac: solo queste si aggiungono a quelle del server
+// (altrimenti una lavagna eliminata sul Mac tornerebbe dalla memoria del telefono)
+const LAV_SOSPESE_KEY = 'fgs-lavagne-sospese';
+const leggiSospese = () => { try { const a = JSON.parse(localStorage.getItem(LAV_SOSPESE_KEY) || 'null'); return Array.isArray(a) ? a : null; } catch { return null; } };
+const scriviSospese = a => { try { localStorage.setItem(LAV_SOSPESE_KEY, JSON.stringify(a)); } catch { /* niente */ } };
+const sospendi = id => scriviSospese([...new Set([...(leggiSospese() || []), id])]);
+async function leggiPrivato(chiave) {
+  const r = await fetch(`${chiave}.json?t=${Date.now()}`, { cache: 'no-store' });
+  if (!r.ok) throw new Error('lettura non riuscita');
+  return (await r.json())[chiave] || [];
+}
 async function caricaLavagne() {
-  if (lavMemo) return lavMemo;
-  let server = [];
-  if (st.editor && !st.web) { try { const r = await fetch('lavagne.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) server = (await r.json()).lavagne || []; } catch { /* si usa la copia locale */ } }
-  lavMemo = unisciLavagne(server, leggiLavLocali()).map(normLavagna);
+  if (!st.editor || st.web) { lavMemo ||= unisciLavagne([], leggiLavLocali()).map(normLavagna); return lavMemo; }
+  const server = await leggiPrivato('lavagne'), sospese = leggiSospese();
+  lavMemo = unisciLavagne(server, leggiLavLocali().filter(l => !sospese || sospese.includes(l.id))).map(normLavagna);
   return lavMemo;
 }
 async function salvaLavagne(keepalive = false) {
-  scriviLavLocali(lavMemo);
-  if (st.editor && !st.web) await apiPost('api/lavagne', { versione: 1, lavagne: lavMemo }, keepalive);
+  const lista = lavMemo; scriviLavLocali(lista);
+  if (!st.editor || st.web) return;
+  const manda = () => apiPost('api/lavagne', { versione: 1, lavagne: lista }, keepalive);
+  await (keepalive ? manda() : inFila(manda));
+}
+// il Mac non risponde: meglio dirlo che lavorare su un elenco vuoto e poi sovrascrivere quello vero
+function nonRaggiungibile(cosa) {
+  app.innerHTML = `<div class="vuoto"><h2>${cosa} non raggiungibili</h2><p>Il Mac non risponde: controlla che sia acceso, poi riprova.</p><button class="btn primario" data-a="riprova">Riprova</button> <a class="btn ghost" href="#/">Schemi</a></div>`;
+  $('[data-a=riprova]', app).addEventListener('click', route);
 }
 const pezzo = (tipo, lbl, p) => ({ id: uid(), tipo, lbl, p });
 function pezziIniziali(campo) {
@@ -2067,7 +2128,9 @@ function lavagnaInSchema(L) {
 async function vistaLavagna(id) {
   document.title = `Lavagna · ${SQ.nome}`;
   app.innerHTML = '<p class="tenue" style="padding:24px">Carico la lavagna…</p>';
-  const lista = await caricaLavagne();
+  const g = giro; let lista;
+  try { lista = await caricaLavagne(); } catch { if (g === giro) nonRaggiungibile('Lavagne'); return; }
+  if (g !== giro) return; // nel frattempo si è passati a un'altra pagina
   const appena = !lista.length;
   if (appena) lista.push(nuovaLavagna(1));
   let L = lista.find(l => l.id === id) || lista[0];
@@ -2138,17 +2201,17 @@ async function vistaLavagna(id) {
     svg.dataset.strumento = strumento;
   };
   const salvaPresto = () => {
-    sporca = true; L.aggiornato = new Date().toISOString(); scriviLavLocali(lista);
+    sporca = true; L.aggiornato = new Date().toISOString(); sospendi(L.id); scriviLavLocali(lista);
     stato.textContent = 'Salvataggio…'; stato.className = 'stato-salv lav-stato sporco';
     clearTimeout(timer); timer = setTimeout(salvaOra, 900);
   };
   async function salvaOra() {
     clearTimeout(timer); if (!sporca) return; sporca = false;
-    try { await salvaLavagne(); if (attivo && !sporca) { stato.textContent = st.editor ? 'Salvata' : 'Salvata su questo telefono'; stato.className = 'stato-salv lav-stato'; } }
-    catch (err) { sporca = true; if (attivo) { stato.textContent = 'Non salvata: ' + err.message; stato.className = 'stato-salv lav-stato errore'; timer = setTimeout(salvaOra, 5000); } }
+    try { await salvaLavagne(); if (!sporca && st.editor && !st.web) scriviSospese([]); if (attivo && !sporca) { stato.textContent = st.editor ? 'Salvata' : 'Salvata su questo telefono'; stato.className = 'stato-salv lav-stato'; } }
+    catch (err) { sporca = true; if (attivo) { stato.textContent = 'Non salvata: ' + err.message; stato.className = 'stato-salv lav-stato errore'; timer = setTimeout(salvaOra, 5000); } else toast('Lavagna non salvata: ' + err.message, 'errore'); }
   }
-  const prima = () => { passato.push(JSON.stringify({ pezzi: L.pezzi, tratti: L.tratti, campo: L.campo })); if (passato.length > 80) passato.shift(); futuro.length = 0; };
-  const cambia = fn => { prima(); fn(); disegna(); aggiornaBarra(); salvaPresto(); };
+  const prima = () => { passato.push(JSON.stringify({ pezzi: L.pezzi, tratti: L.tratti, campo: L.campo })); if (passato.length > 80) passato.shift(); };
+  const cambia = fn => { prima(); futuro.length = 0; fn(); disegna(); aggiornaBarra(); salvaPresto(); };
   const ripristina = (da, verso) => { if (!da.length) return; verso.push(JSON.stringify({ pezzi: L.pezzi, tratti: L.tratti, campo: L.campo })); Object.assign(L, JSON.parse(da.pop())); disegna(); aggiornaBarra(); salvaPresto(); };
 
   const punto = e => { const m = $('.g-ruota', svg).getScreenCTM().inverse(), p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m); return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100]; };
@@ -2230,7 +2293,7 @@ async function vistaLavagna(id) {
     else if (a === 'a-schema') {
       const { s: nuovo, persi } = lavagnaInSchema(L);
       if (persi && !confirm(`Nello schema passano pedine, palla, frecce e scritte. ${persi} non ${persi === 1 ? 'passa' : 'passano'} (disegni a mano, coni o pedine in più). Creare lo schema?`)) return;
-      try { await salvaDati([...st.schemi, nuovo]); toast('Schema creato dalla lavagna: ora puoi aggiungere le fasi'); location.hash = '#/m/' + encodeURIComponent(nuovo.id); }
+      try { await salvaDati(d => ({ schemi: [...d.schemi, nuovo] })); toast('Schema creato dalla lavagna: ora puoi aggiungere le fasi'); location.hash = '#/m/' + encodeURIComponent(nuovo.id); }
       catch (err) { toast('Schema non creato: ' + err.message, 'errore'); }
     }
     else if (a === 'immagine') {
@@ -2238,7 +2301,7 @@ async function vistaLavagna(id) {
       mostraImmagine(componiImmagine({ titolo: L.titolo, sotto: 'Lavagna tattica', larghezza: vert ? 1080 : 1600, quadri: [{ svg: copia.outerHTML, n: 0, nota: '' }] }), nomeFile(L.titolo));
     }
     else if (a === 'schermo') { sez.classList.toggle('piena'); document.body.classList.toggle('lav-piena', sez.classList.contains('piena')); $('[data-a=schermo] span', sez).textContent = sez.classList.contains('piena') ? 'Esci' : 'Schermo intero'; }
-    else if (a === 'nuova') { await salvaOra(); const n = nuovaLavagna(lista.length + 1); lista.unshift(n); salvaPresto(); location.hash = '#/lavagna/' + encodeURIComponent(n.id); }
+    else if (a === 'nuova') { await salvaOra(); const n = nuovaLavagna(lista.length + 1); lista.unshift(n); sospendi(n.id); scriviLavLocali(lista); sporca = true; await salvaOra(); location.hash = '#/lavagna/' + encodeURIComponent(n.id); }
     else if (a === 'rinomina') {
       const dl = finestra(`<form method="dialog"><h2>Nome della lavagna</h2><label class="campo-form">Nome<input name="t" maxlength="40" required value="${esc(L.titolo)}"></label><div class="finestra-azioni"><button type="button" class="btn ghost" data-chiudi>Annulla</button><button class="btn primario" value="ok">Salva</button></div></form>`);
       const inp = $('input', dl); inp.select();
@@ -2268,12 +2331,14 @@ async function vistaLavagna(id) {
   };
   riempiScelta(); disegna(); aggiornaBarra();
   stato.textContent = st.editor ? '' : 'Si salva su questo telefono';
-  if (appena) { sporca = true; salvaOra(); }
+  if (appena) { sporca = true; sospendi(L.id); salvaOra(); }
 }
 
 // ───────────────────────── vista: avversari ─────────────────────────
 // schede sugli avversari: note di scouting e schemi da usare contro di loro. Restano sul Mac (avversari.json), mai sul sito.
-let avvMemo = null;
+let avvMemo = null, avvSospeso = false;
+const normAvversario = v => ({ ...v, id: String(v?.id || uid()), nome: String(v?.nome || 'Avversario'), partita: String(v?.partita || ''), note: v?.note && typeof v.note === 'object' ? v.note : {}, schemi: Array.isArray(v?.schemi) ? v.schemi : [] });
+const contaSchemi = v => { const n = v.schemi.filter(i => st.schemi.some(s => s.id === i)).length; return `${n} ${n === 1 ? 'schema' : 'schemi'}`; };
 const CAMPI_AVV = [
   ['gioco', 'Come giocano', 'Sistema, uscita palla, pressing, ritmo…'],
   ['forza', 'Punti di forza', 'Cosa fanno bene, da dove arrivano i loro gol…'],
@@ -2286,10 +2351,12 @@ const nuovoAvversario = () => ({ id: uid(), nome: 'Nuovo avversario', partita: '
 async function vistaAvversari(id) {
   document.title = `Avversari · ${SQ.nome}`;
   if (!st.editor || st.web) { location.hash = '#/'; return; }
-  if (!avvMemo) {
-    app.innerHTML = '<p class="tenue" style="padding:24px">Carico le schede…</p>';
-    try { const r = await fetch('avversari.json?t=' + Date.now(), { cache: 'no-store' }); avvMemo = r.ok ? ((await r.json()).avversari || []) : []; }
-    catch { toast('Schede avversari non raggiungibili', 'errore'); avvMemo = []; }
+  const g = giro;
+  // si rilegge ogni volta (può averle cambiate il telefono o il Mac), salvo modifiche non ancora arrivate al server
+  if (!avvMemo || !avvSospeso) {
+    if (!avvMemo) app.innerHTML = '<p class="tenue" style="padding:24px">Carico le schede…</p>';
+    try { const l = (await leggiPrivato('avversari')).map(normAvversario); if (g !== giro) return; avvMemo = l; }
+    catch { if (g === giro) nonRaggiungibile('Schede avversari'); return; }
   }
   const lista = avvMemo;
   const V = lista.find(v => v.id === id) || null;
@@ -2297,7 +2364,8 @@ async function vistaAvversari(id) {
   const stato = () => $('.avv-stato', app);
   async function salvaOra() {
     clearTimeout(timer); if (!sporca) return; sporca = false;
-    try { await apiPost('api/avversari', { versione: 1, avversari: lista }); if (attivo && !sporca && stato()) { stato().textContent = 'Salvato'; stato().className = 'stato-salv avv-stato'; } }
+    avvSospeso = true;
+    try { await inFila(() => apiPost('api/avversari', { versione: 1, avversari: lista })); if (!sporca) avvSospeso = false; if (attivo && !sporca && stato()) { stato().textContent = 'Salvato'; stato().className = 'stato-salv avv-stato'; } }
     catch (err) { sporca = true; if (attivo && stato()) { stato().textContent = 'Non salvato: ' + err.message; stato().className = 'stato-salv avv-stato errore'; timer = setTimeout(salvaOra, 5000); } }
   }
   const salvaPresto = () => {
@@ -2312,7 +2380,7 @@ async function vistaAvversari(id) {
       <a class="btn ghost piccolo" href="#/">${ICO.indietroLista}Schemi</a>
       <h1>Avversari</h1>
       <button class="btn primario" data-a="nuovo-avv">+ Nuovo avversario</button>
-      ${ordinati.length ? `<nav class="avv-voci">${ordinati.map(v => `<a class="avv-voce${V && v.id === V.id ? ' att' : ''}" href="#/avversari/${encodeURIComponent(v.id)}"><strong>${esc(v.nome)}</strong><span class="tenue">${v.partita ? fmtData(v.partita) + ' · ' : ''}${v.schemi.length} ${v.schemi.length === 1 ? 'schema' : 'schemi'}</span></a>`).join('')}</nav>`
+      ${ordinati.length ? `<nav class="avv-voci">${ordinati.map(v => `<a class="avv-voce${V && v.id === V.id ? ' att' : ''}" href="#/avversari/${encodeURIComponent(v.id)}"><strong>${esc(v.nome)}</strong><span class="tenue">${v.partita ? fmtData(v.partita) + ' · ' : ''}${contaSchemi(v)}</span></a>`).join('')}</nav>`
         : '<p class="tenue">Nessuna scheda ancora. Crea la prima per la prossima partita.</p>'}
       <p class="tenue piccolo">Le schede restano sul Mac: non vanno mai sul sito della squadra.</p>
     </aside>
@@ -2345,7 +2413,7 @@ async function vistaAvversari(id) {
     else return;
     // l'elenco a sinistra segue subito nome, data e schemi
     const voce = $('.avv-voce.att', app);
-    if (voce) voce.innerHTML = `<strong>${esc(V.nome)}</strong><span class="tenue">${V.partita ? fmtData(V.partita) + ' · ' : ''}${V.schemi.length} ${V.schemi.length === 1 ? 'schema' : 'schemi'}</span>`;
+    if (voce) voce.innerHTML = `<strong>${esc(V.nome)}</strong><span class="tenue">${V.partita ? fmtData(V.partita) + ' · ' : ''}${contaSchemi(V)}</span>`;
     salvaPresto();
   };
   app.addEventListener('click', clic); app.addEventListener('input', input); app.addEventListener('change', input);
@@ -2404,7 +2472,7 @@ async function immagineDistinta(p) {
     const lw = (L - 2 * M - 30) / 2;
     qs.forEach((q, i) => {
       const x = M + (i % 2) * (lw + 30), y0 = y + Math.floor(i / 2) * (5 * 42 + 60);
-      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.roundRect?.(x, y0, lw, 5 * 42 + 44, 12) ?? ctx.rect(x, y0, lw, 5 * 42 + 44); ctx.fill();
+      ctx.fillStyle = '#ffffff'; riquadro(ctx, x, y0, lw, 5 * 42 + 44, 12);
       ctx.fillStyle = '#0b1d5c'; ctx.font = '700 28px "Barlow Condensed", sans-serif'; ctx.fillText(`${q.nome.toUpperCase()} · ${MODULI[q.modulo].nome}`, x + 18, y0 + 34);
       ruoliDi(q.modulo).forEach(([r], k) => { const yy = y0 + 70 + k * 42;
         ctx.fillStyle = r === 'P' ? '#2ea3f2' : '#0b1d5c'; ctx.beginPath(); ctx.arc(x + 36, yy - 9, 16, 0, 7); ctx.fill();
@@ -2436,9 +2504,9 @@ function nuovaPartita() {
   const m = st.rosa.modulo, q = st.rosa.quintetti[m];
   return normPartita({ id: uid(), avversario: '', data: '', quintetti: [{ nome: 'Quintetto 1', modulo: m, ruoli: { ...q } }, { nome: 'Quintetto 2', modulo: m, ruoli: {} }], aggiornato: new Date().toISOString() });
 }
-function vistaPartite(id) {
+function vistaPartite(id, corrente = null, daSalvare = false) {
   document.title = `Partite · ${SQ.nome}`;
-  const lista = st.partite, P = lista.find(p => p.id === id) || null;
+  const lista = st.partite, P = corrente || clone(lista.find(p => p.id === id) || null);
   if (id && !P) { location.replace('#/partite'); return; }
   const oggi = oggiISO();
   const ordinate = [...lista].sort((a, b) => { const fa = !a.data || a.data >= oggi, fb = !b.data || b.data >= oggi; return fa !== fb ? (fa ? -1 : 1) : fa ? (a.data || '9').localeCompare(b.data || '9') : b.data.localeCompare(a.data); });
@@ -2448,16 +2516,18 @@ function vistaPartite(id) {
   const stato = () => $('.avv-stato', app);
   async function salvaOra() {
     clearTimeout(timer); if (!sporca) return; sporca = false;
-    try { await salvaDati(st.schemi, st.rosa, false, lista); if (attivo && !sporca && stato()) { stato().textContent = st.web ? 'Salvato sul telefono' : 'Salvato'; stato().className = 'stato-salv avv-stato'; } }
-    catch (err) { sporca = true; if (attivo && stato()) { stato().textContent = 'Non salvato: ' + err.message; stato().className = 'stato-salv avv-stato errore'; timer = setTimeout(salvaOra, 5000); } }
+    try { await salvaDati(d => ({ partite: conPartita(d.partite, clone(P)) })); if (attivo && !sporca && stato()) { stato().textContent = st.web ? 'Salvato sul telefono' : 'Salvato'; stato().className = 'stato-salv avv-stato'; } }
+    catch (err) { sporca = true; if (attivo && stato()) { stato().textContent = 'Non salvato: ' + err.message; stato().className = 'stato-salv avv-stato errore'; timer = setTimeout(salvaOra, 5000); } else if (!attivo) toast('Distinta non salvata: ' + err.message, 'errore'); }
   }
+  // solo questa distinta (o quella nuova/eliminata): le altre restano come sono adesso
+  const conPartita = (l, p) => l.some(x => x.id === p.id) ? l.map(x => x.id === p.id ? p : x) : [p, ...l];
   const salvaPresto = () => {
     sporca = true; st.dirty = true; if (P) P.aggiornato = new Date().toISOString();
     if (stato()) { stato().textContent = 'Salvataggio…'; stato().className = 'stato-salv avv-stato sporco'; }
     clearTimeout(timer); timer = setTimeout(salvaOra, 900);
   };
   // ridisegna la pagina togliendo prima gli ascoltatori di questa (altrimenti ogni clic conterebbe due volte)
-  const ridisegna = () => { if (!attivo) return; pulisci?.(); pulisci = null; vistaPartite(P.id); };
+  const ridisegna = () => { if (!attivo) return; const s = sporca; sporca = false; clearTimeout(timer); pulisci?.(); pulisci = null; vistaPartite(P.id, P, s); };
   const rosa = st.rosa.giocatori, conv = P ? [...new Set([...rosa, ...P.convocati])] : [];
   app.innerHTML = `<section class="avversari partite${P ? ' con-scheda' : ''}">
     <aside class="avv-elenco">
@@ -2495,20 +2565,21 @@ function vistaPartite(id) {
         <div class="campo-form avv-schemi">Schemi da usare
           ${st.schemi.length ? `<div class="avv-scelte">${st.schemi.map(s => `<label class="avv-scelta${P.schemi.includes(s.id) ? ' on' : ''}"><input type="checkbox" name="schema" value="${esc(s.id)}"${P.schemi.includes(s.id) ? ' checked' : ''}>${anteprimaSVG(s)}<span>${esc(s.titolo)}</span></label>`).join('')}</div>` : '<p class="tenue">Ancora nessuno schema.</p>'}
         </div>
-        <label class="campo-form">Note<textarea name="note" rows="3" placeholder="Divisa, trasferta, cose da ricordare…">${esc(P.note)}</textarea></label>
+        <label class="campo-form">Note<textarea name="note" rows="3" maxlength="1500" placeholder="Divisa, trasferta, cose da ricordare…">${esc(P.note)}</textarea></label>
       </div>` : `<div class="presenza" hidden></div>${distintaMarkup(P)}`}
     </div>` : `<div class="avv-scheda avv-vuota solo-largo"><p class="tenue">${ordinate.length ? 'Scegli una partita dall\'elenco.' : ''}</p></div>`}
   </section>`;
   const clic = e => {
     const b = e.target.closest('[data-a]'); if (!b) return;
     const a = b.dataset.a;
-    if (a === 'nuova-partita') { const p = nuovaPartita(); lista.unshift(p); sporca = true; salvaOra(); location.hash = '#/partite/' + encodeURIComponent(p.id); }
+    if (a === 'nuova-partita') { const p = nuovaPartita(); b.disabled = true; salvaDati(d => ({ partite: conPartita(d.partite, p) })).then(() => { location.hash = '#/partite/' + encodeURIComponent(p.id); }, err => { b.disabled = false; toast('Distinta non creata: ' + err.message, 'errore'); }); }
     else if (a === 'elimina-partita' && P) {
       if (!confirm(`Eliminare la distinta contro «${P.avversario}»?`)) return;
-      lista.splice(lista.indexOf(P), 1); sporca = true; salvaOra().then(() => { location.hash = '#/partite'; });
+      clearTimeout(timer); sporca = false; b.disabled = true;
+      salvaDati(d => ({ partite: d.partite.filter(x => x.id !== P.id) })).then(() => { sporca = false; location.hash = '#/partite'; }, err => { b.disabled = false; toast('Eliminazione non riuscita: ' + err.message, 'errore'); });
     } else if (a === 'agg-conv' && P) {
       e.preventDefault(); const inp = $('[name=nuovo-conv]', app), n = inp.value.trim().slice(0, 30); if (!n) return;
-      if (!P.convocati.includes(n)) P.convocati.push(n); salvaPresto(); salvaOra().then(ridisegna);
+      const inRosa = rosa.find(x => stessoNome(x, n)) || n; if (!P.convocati.some(x => stessoNome(x, n))) P.convocati.push(inRosa); salvaPresto(); salvaOra().then(ridisegna);
     } else if (a === 'agg-quintetto' && P) { P.quintetti.push({ nome: `Quintetto ${P.quintetti.length + 1}`, modulo: st.rosa.modulo, ruoli: {} }); salvaPresto(); salvaOra().then(ridisegna); }
     else if (a === 'ricarica-presenze' && P) { $('.pres-riepilogo', app).innerHTML = '<h2>Risposte</h2><p class="tenue">Carico…</p>'; caricaPresenze(P, $('.pres-riepilogo', app)); }
     else if (a === 'immagine-partita' && P) mostraImmagine(immagineDistinta(P), nomeFile('distinta ' + P.avversario + ' ' + (P.data || '')));
@@ -2522,7 +2593,7 @@ function vistaPartite(id) {
   const input = e => {
     if (!P || !ed) return;
     const t = e.target, q = t.closest('[data-q]');
-    if (['avversario', 'luogo', 'note'].includes(t.name)) P[t.name] = t.name === 'note' ? t.value : t.value.trim();
+    if (['avversario', 'luogo', 'note'].includes(t.name)) P[t.name] = t.name === 'note' ? t.value : t.value.trim() || (t.name === 'avversario' ? 'Avversario' : '');
     else if (['data', 'ora', 'ritrovo'].includes(t.name)) P[t.name] = t.value;
     else if (t.name === 'conv') { P.convocati = $$('[name=conv]:checked', app).map(x => x.value); t.closest('label').classList.toggle('on', t.checked); if (!t.checked) $('.pres-segno', t.closest('label'))?.remove(); $('.conta-conv', app).textContent = P.convocati.length; $('#dl-conv', app).innerHTML = P.convocati.map(n => `<option value="${esc(n)}">`).join(''); }
     else if (t.name === 'schema') { P.schemi = $$('[name=schema]:checked', app).map(x => x.value); t.closest('.avv-scelta').classList.toggle('on', t.checked); }
@@ -2543,8 +2614,9 @@ function vistaPartite(id) {
   const invio = e => { if (e.key === 'Enter' && e.target.name === 'nuovo-conv') { e.preventDefault(); $('[data-a=agg-conv]', app).click(); } };
   app.addEventListener('click', clic); app.addEventListener('input', input); app.addEventListener('change', input); app.addEventListener('keydown', invio);
   if (P) { montaPresenza($('.presenza', app), P); if (ed && SQ.studiati && P.convocati.length) caricaPresenze(P, $('.pres-riepilogo', app)); }
-  const allaChiusura = () => { if (sporca) salvaDati(st.schemi, st.rosa, true, lista).catch(() => {}); };
+  const allaChiusura = () => { if (sporca) salvaDati(d => ({ partite: conPartita(d.partite, clone(P)) }), true).catch(() => {}); };
   addEventListener('pagehide', allaChiusura);
+  if (daSalvare) salvaPresto();
   pulisci = () => { attivo = false; if (sporca) salvaOra(); app.removeEventListener('click', clic); app.removeEventListener('input', input); app.removeEventListener('change', input); app.removeEventListener('keydown', invio); removeEventListener('pagehide', allaChiusura); };
 }
 
@@ -2554,8 +2626,9 @@ async function vistaCronologia() {
   document.title = `Cronologia · ${SQ.nome}`;
   if (!st.editor || st.web) { location.hash = '#/'; return; }
   app.innerHTML = '<p class="tenue" style="padding:24px">Carico le copie…</p>';
-  let copie = [];
+  const g = giro; let copie = [];
   try { copie = (await (await fetch('api/backup', { cache: 'no-store' })).json()).copie || []; } catch { /* nessuna */ }
+  if (g !== giro) return;
   let tipo = 'schemi';
   const fmt = q => new Date(q).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const disegna = () => {
@@ -2580,20 +2653,22 @@ async function vistaCronologia() {
     if (b.dataset.a === 'guarda') {
       const box = $('.copia-anteprima', li);
       if (!box.hidden) { box.hidden = true; b.textContent = 'Anteprima'; return; }
-      const d = await (await fetch('api/backup/' + encodeURIComponent(nome), { cache: 'no-store' })).json();
+      let d;
+      try { const r = await fetch('api/backup/' + encodeURIComponent(nome), { cache: 'no-store' }); if (!r.ok) throw new Error(); d = await r.json(); }
+      catch { toast('Copia non raggiungibile: riprova', 'errore'); return; }
       box.innerHTML = c.tipo === 'schemi'
         ? `<div class="griglia mini-griglia">${(d.schemi || []).map(normalizza).map(s => `<div class="scheda">${anteprimaSVG(s)}<div class="scheda-testo"><strong>${esc(s.titolo)}</strong><span>${s.fasi.length} ${s.fasi.length === 1 ? 'fase' : 'fasi'}</span></div></div>`).join('') || '<p class="tenue">Nessuno schema in questa copia.</p>'}</div>`
         : c.tipo === 'lavagne' ? `<ul class="elenco-semplice">${(d.lavagne || []).map(l => `<li>${esc(l.titolo)} · ${(l.tratti || []).length} disegni, ${(l.pezzi || []).length} pezzi</li>`).join('') || '<li class="tenue">Nessuna lavagna.</li>'}</ul>`
         : `<ul class="elenco-semplice">${(d.avversari || []).map(v => `<li>${esc(v.nome)}${v.partita ? ' · ' + esc(v.partita) : ''}</li>`).join('') || '<li class="tenue">Nessun avversario.</li>'}</ul>`;
       box.hidden = false; b.textContent = 'Chiudi';
     } else if (b.dataset.a === 'ripristina') {
-      if (!confirm(`Ripristinare ${c.tipo === 'schemi' ? 'gli schemi e la rosa' : c.tipo === 'lavagne' ? 'le lavagne' : 'le schede avversari'} com'erano ${fmt(c.quando)}? La versione attuale resta nella cronologia.`)) return;
+      if (!confirm(`Ripristinare ${c.tipo === 'schemi' ? 'gli schemi, la rosa e le distinte' : c.tipo === 'lavagne' ? 'le lavagne' : 'le schede avversari'} com'erano ${fmt(c.quando)}? La versione attuale resta nella cronologia.`)) return;
       b.disabled = true;
       try {
-        const r = await apiPost('api/ripristina', { nome });
-        if (c.tipo === 'schemi') { st.schemi = (r.dati.schemi || []).map(normalizza); st.rosa = normalizzaRosa(r.dati.rosa); }
-        else if (c.tipo === 'lavagne') { lavMemo = null; scriviLavLocali(r.dati.lavagne || []); }
-        else avvMemo = null;
+        const r = await inFila(() => apiPost('api/ripristina', { nome }));
+        if (c.tipo === 'schemi') { applicaDati(r.dati); if (r.versione) st.versione = r.versione; }
+        else if (c.tipo === 'lavagne') { lavMemo = null; scriviLavLocali(r.dati.lavagne || []); scriviSospese([]); }
+        else { avvMemo = null; avvSospeso = false; }
         toast(c.tipo === 'schemi' ? 'Ripristinato. Ricorda di pubblicare se vuoi mandarlo ai giocatori' : 'Ripristinato');
         location.hash = c.tipo === 'schemi' ? '#/' : c.tipo === 'lavagne' ? '#/lavagna' : '#/avversari';
       } catch (err) { toast('Ripristino non riuscito: ' + err.message, 'errore'); b.disabled = false; }
@@ -2603,14 +2678,16 @@ async function vistaCronologia() {
   pulisci = () => app.removeEventListener('click', clic);
 }
 
-let paginaPrec = '';
-function route() {
-  if (ignoraHash) { ignoraHash = false; return; }
+let paginaPrec = '', giro = 0;
+async function route() {
+  const g = ++giro;
   pulisci?.(); pulisci = null; hashPrec = location.hash; // uscendo, l'editor e la rosa salvano da soli
+  // la pagina nuova deve mostrare anche l'ultima modifica: si aspetta che sia salvata
+  if (inAttesa) { await salvataggiFiniti(); if (g !== giro) return; }
   st.dirty = false;
   document.title = `Schemi · ${SQ.nome}`;
   const [v, id, extra] = location.hash.replace(/^#\/?/, '').split('/');
-  const dec = id ? decodeURIComponent(id) : null;
+  let dec = null; try { dec = id ? decodeURIComponent(id) : null; } catch { dec = id; } // indirizzo copiato male
   scrollTo(0, 0);
   // entrata breve della pagina, solo quando si cambia pagina (non cambiando fase)
   const pagina = `${v}/${dec}`, nuovaPagina = pagina !== paginaPrec; paginaPrec = pagina;
@@ -2719,6 +2796,7 @@ async function avvio() {
     if (st.web) await caricaComeAllenatore();
     else {
       const r = await fetch('schemi.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw new Error('dati non disponibili');
       const j = await r.json();
       st.versione = r.headers.get('X-Versione') || '';
       applicaDati(j);
@@ -2741,11 +2819,13 @@ async function avvio() {
     const ricontrolla = async () => {
       if (document.hidden || location.hash.replace(/^#\/?/, '') !== '') return;
       try {
-        const v = (await (await fetch('api/stato', { cache: 'no-store' })).json()).versione;
-        if (!v || v === st.versione) return;
-        const r = await fetch('schemi.json?t=' + Date.now(), { cache: 'no-store' }), j = await r.json();
-        st.versione = r.headers.get('X-Versione') || v; applicaDati(j);
-        if (location.hash.replace(/^#\/?/, '') === '') vistaLista();
+        const cambiato = await inFila(async () => {
+          const v = (await (await fetch('api/stato', { cache: 'no-store' })).json()).versione;
+          if (!v || v === st.versione) return false;
+          const r = await fetch('schemi.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return false;
+          const j = await r.json(); st.versione = r.headers.get('X-Versione') || v; applicaDati(j); return true;
+        });
+        if (cambiato && location.hash.replace(/^#\/?/, '') === '') vistaLista();
       } catch { /* si riprova al prossimo ritorno */ }
     };
     addEventListener('focus', ricontrolla); document.addEventListener('visibilitychange', ricontrolla); setInterval(ricontrolla, 60000);

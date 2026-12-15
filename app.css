@@ -111,7 +111,7 @@ main:has(.dettaglio), main:has(.editor) { max-width: 1480px; }
 .scheda { background: var(--pannello); border: 1px solid var(--bordo); border-radius: var(--raggio); overflow: hidden; text-decoration: none; box-shadow: var(--ombra);
   display: flex; flex-direction: column; transition: border-color .15s, transform .2s cubic-bezier(.2, .8, .2, 1); }
 .scheda:hover { border-color: var(--enfasi); transform: translateY(-2px); }
-.mini { display: block; width: 100%; height: auto; aspect-ratio: 43.4 / 22.4; background: var(--c-bordo-campo); }
+.mini { display: block; width: 100%; height: auto; aspect-ratio: 43.4 / 24; background: var(--c-bordo-campo); }
 .scheda-testo { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 4px; }
 .scheda-testo strong { font: 700 21px/1.05 var(--f-titolo); text-transform: uppercase; letter-spacing: .01em; }
 .scheda-testo span { font-size: 14px; color: var(--tenue); }

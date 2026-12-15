@@ -1,14 +1,14 @@
 'use strict';
 // Funzionamento offline: prima la rete (così si vede sempre l'ultima versione),
 // se la rete manca o è troppo lenta si usa la copia salvata sul telefono.
-const CACHE = 'fgs-schemi-v10';
+const CACHE = 'fgs-schemi-v11';
 const BASE = ['./', 'index.html', 'app.js', 'app.css', 'config.js', 'schemi.json', 'manifest.webmanifest', 'stemma.png', 'icona.png', 'icona-192.png', 'apple-touch-icon.png',
   'fonts/barlow-400-latin.woff2', 'fonts/barlow-500-latin.woff2', 'fonts/barlow-600-latin.woff2',
   'fonts/barlow-condensed-600-latin.woff2', 'fonts/barlow-condensed-700-latin.woff2'];
 const ATTESA_MAX = 4000;
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => Promise.all(BASE.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(BASE.map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => {})))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {

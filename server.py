@@ -106,6 +106,27 @@ def scrivi_dati(dati):
     return ricorda(corpo)
 
 
+def trova_versione(v):
+    """Contenuto di schemi.json con questa impronta: in memoria o, dopo un riavvio del server, tra le copie in backup/."""
+    if v in versioni:
+        return versioni[v]
+    for f in sorted(BACKUP.glob("schemi-*.json"), reverse=True) if BACKUP.is_dir() else []:
+        b = f.read_bytes()
+        if impronta(b) == v:
+            return b
+    return None
+
+
+def toglie_qualcosa(prima, dopo, chiave):
+    """Vero se il salvataggio elimina elementi: in quel caso la copia in Cronologia si fa sempre."""
+    try:
+        vecchi = json.loads(prima).get(chiave) or []
+    except (ValueError, AttributeError):
+        return False
+    ids = {x.get("id") for x in dopo.get(chiave) or [] if isinstance(x, dict)}
+    return any(isinstance(x, dict) and x.get("id") not in ids for x in vecchi)
+
+
 def git(*args, timeout=60):
     return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=timeout)
 
@@ -282,6 +303,9 @@ class Gestore(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(dati)
 
+    def do_HEAD(self):
+        self.risposta(404, {"errore": "non trovato"})
+
     def do_POST(self):
         # Solo dalla pagina stessa (Mac o telefono sbloccato): X-Futsal e Origin impediscono ad altri siti di scrivere.
         if not (self.host_locale() or self.dalla_rete()) or self.headers.get("X-Futsal") != "1":
@@ -351,13 +375,14 @@ class Gestore(SimpleHTTPRequestHandler):
             ora = DATI.read_bytes() if DATI.is_file() else b""
             unito = False
             # la pagina lavorava su una versione vecchia (es. nel frattempo sono arrivate modifiche dal sito): si unisce
-            if base and ora and base != impronta(ora) and base in versioni:
+            vecchia = trova_versione(base) if base and ora and base != impronta(ora) else None
+            if vecchia:
                 try:
-                    dati = unisci(json.loads(versioni[base]), dati, json.loads(ora))
+                    dati = unisci(json.loads(vecchia), dati, json.loads(ora))
                     unito = True
                 except ValueError:
                     pass
-            fai_backup(DATI, "schemi")
+            fai_backup(DATI, "schemi", forza=bool(ora) and (toglie_qualcosa(ora, dati, "schemi") or toglie_qualcosa(ora, dati, "partite")))
             v = scrivi_dati(dati)
         return self.risposta(200, {"ok": True, "versione": v, **({"dati": dati} if unito else {})})
 
@@ -389,10 +414,11 @@ class Gestore(SimpleHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError) as e:
             return self.risposta(400, {"errore": f"dati non validi: {e}"})
         f = PRIVATI[chiave]
-        fai_backup(f, chiave)
-        tmp = f.with_suffix(".tmp")
-        tmp.write_text(json.dumps(dati, ensure_ascii=False), "utf-8")
-        os.replace(tmp, f)
+        with blocco_dati:
+            fai_backup(f, chiave, forza=f.is_file() and toglie_qualcosa(f.read_bytes(), dati, chiave))
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text(json.dumps(dati, ensure_ascii=False), "utf-8")
+            os.replace(tmp, f)
         return self.risposta(200, {"ok": True})
 
     def da_pubblicare(self):
@@ -409,10 +435,10 @@ class Gestore(SimpleHTTPRequestHandler):
             try:
                 d = json.loads(f.read_text("utf-8"))
                 elenco = d.get(tipo, [])
-                titoli = [str(x.get("titolo") or x.get("nome") or "") for x in elenco][:40]
+                titoli = [str(x.get("titolo") or x.get("nome") or "") for x in elenco]
             except (OSError, ValueError):
                 titoli = []
-            voci.append({"nome": f.name, "tipo": tipo, "quando": f"{data[:4]}-{data[4:6]}-{data[6:]}T{ora[:2]}:{ora[2:4]}:{ora[4:]}", "titoli": titoli, "n": len(titoli)})
+            voci.append({"nome": f.name, "tipo": tipo, "quando": f"{data[:4]}-{data[4:6]}-{data[6:]}T{ora[:2]}:{ora[2:4]}:{ora[4:]}", "titoli": titoli[:40], "n": len(titoli)})
         return self.risposta(200, {"copie": voci})
 
     def ripristina(self):
@@ -423,21 +449,33 @@ class Gestore(SimpleHTTPRequestHandler):
             nome = ""
         if not NOME_BACKUP.match(nome) or not (BACKUP / nome).is_file():
             return self.risposta(404, {"errore": "copia non trovata"})
-        dati = json.loads((BACKUP / nome).read_text("utf-8"))
         prefisso = nome.split("-")[0]
         destinazione = DATI if prefisso == "schemi" else PRIVATI[prefisso]
-        if prefisso == "schemi":
-            valida(dati)
-        fai_backup(destinazione, prefisso, forza=True)  # la versione attuale resta recuperabile
-        tmp = destinazione.with_suffix(".tmp")
-        tmp.write_text(json.dumps(dati, ensure_ascii=False, indent=1 if prefisso == "schemi" else None), "utf-8")
-        os.replace(tmp, destinazione)
-        return self.risposta(200, {"ok": True, "dati": dati})
+        try:
+            dati = json.loads((BACKUP / nome).read_text("utf-8"))
+            if prefisso == "schemi":
+                valida(dati)
+        except (OSError, ValueError):
+            return self.risposta(400, {"errore": "questa copia è rovinata"})
+        with blocco_dati:
+            if prefisso == "schemi" and "partite" not in dati and DATI.is_file():
+                # copia di prima che esistessero le distinte: restano quelle di adesso
+                dati["partite"] = json.loads(DATI.read_text("utf-8")).get("partite", [])
+            fai_backup(destinazione, prefisso, forza=True)  # la versione attuale resta recuperabile
+            if prefisso == "schemi":
+                versione = scrivi_dati(dati)
+            else:
+                versione = ""
+                tmp = destinazione.with_suffix(".tmp")
+                tmp.write_text(json.dumps(dati, ensure_ascii=False), "utf-8")
+                os.replace(tmp, destinazione)
+        return self.risposta(200, {"ok": True, "dati": dati, "versione": versione})
 
     def pubblica(self):
         try:
             sincronizza()  # prima si prendono le modifiche fatte dal sito, poi si pubblica
-            r = subprocess.run(["/bin/bash", str(ROOT / "pubblica.sh")], cwd=ROOT, capture_output=True, text=True, timeout=120)
+            with blocco_dati:  # niente salvataggi a metà mentre git raccoglie i file
+                r = subprocess.run(["/bin/bash", str(ROOT / "pubblica.sh")], cwd=ROOT, capture_output=True, text=True, timeout=120)
         except subprocess.TimeoutExpired:
             return self.risposta(500, {"errore": "GitHub non risponde: riprova tra poco"})
         testo = (r.stdout + r.stderr).strip().splitlines()
